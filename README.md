@@ -5,9 +5,9 @@
 以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
 为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
 
-> **状态**：Phase 3F-2 已完成——三维普通克里金与交叉验证（GSTools + PyKrige +
-> GeoLab 邻域引擎）交付并通过验证。
-> Phase 1 至 Phase 3F-2 全部阶段完成。本仓库不包含任何真实地质数据。
+> **状态**：Phase 3G-1 已完成——块体模型几何框架与地质域编码（规则父块、
+> 子块、域编码、体积占比、Parquet/VTK 输出、PyVista 展示）交付并通过验证。
+> Phase 1 至 Phase 3G-1 全部完成。本仓库不包含任何真实地质数据。
 
 ## 开发历程
 
@@ -22,6 +22,7 @@
 | Phase 3E | 矿化域管理、组合样与品位统计（Domain/Compositing/Statistics） | ✅ 完成 |
 | Phase 3F-1 | 空间统计、3D 去丛集与变异函数（GSTools 1.7.0，实验/方向/孔内/理论拟合） | ✅ 完成 |
 | Phase 3F-2 | 三维普通克里金与交叉验证（PyKrige 1.7.3，邻域引擎/OK 求解器/LOOCV/留孔/空间分块） | ✅ 完成 |
+| Phase 3G-1 | 块体模型几何与地质域编码（规则父块/子块/域编码/体积占比/Parquet+VTU/PyVista） | ✅ 完成 |
 
 Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
 模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
@@ -62,6 +63,22 @@ validation 标注）；GeoLab 求解器与 PyKrige OK3D、GSTools krige 三方�
 **本阶段仅点位估值（组合样中点作点支持近似），不开发块体模型、不计算资源量；
 全部演示基于合成数据，未经过真实矿区数据验证。**
 
+Phase 3G-1 关键记录：全量 251 项自动化测试全部通过（Phase 3F-2 204 项 +
+本阶段 47 项）；**零新增第三方依赖**；规则块体网格（旋转约定显式化：
+原点=局部最小角、azimuth→dip→roll 顺序、往返变换、非整数倍边界截断、
+block_id 稳定可复现）、子块引擎（固定比例 + 边界一级细分、几何验证强制：
+无重叠/无越界/体积守恒/无零负体积）、地质域编码（GemPy 规则网格编码优先、
+封闭网格检查门禁、仅中心点标记 CENTROID_ONLY、重叠不重复计量）、
+体积占比引擎（确定性采样 2/4/8、UNASSIGNED 与 DOMAIN_CONFLICT 单独记录、
+占比总和 ≤1、收敛性报告、数值近似标注）、GemPy 适配器（lith_block
+C-order 实测、输入哈希、save_model 不作为唯一来源）、Parquet + VTU 输出、
+PyVista 展示（域着色/切片/放大/交互查询）；决策记录 ADR-008；算法与
+Schema 文档 `docs/architecture/{block_model_algorithm,block_model_schema,
+domain_volume_fraction}.md`；演示运行 `G1-20261214-155825-141f16`
+（4000 父块、400 混合父块细分 3200 子块、占比 2/4/8 收敛 0.25→0.125、
+7 张图）。**本阶段不执行块体克里金、不计算吨位/金属量、不进行资源量
+分类；全部演示基于合成数据，未经过真实矿区数据验证。**
+
 ## 特性
 
 - 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
@@ -88,10 +105,21 @@ validation 标注）；GeoLab 求解器与 PyKrige OK3D、GSTools krige 三方�
   PyKrige/GSTools 三方对照 ~1e-15；条件数诊断、伪逆回退、负方差容差）
 - 交叉验证：LOOCV / Leave-One-Hole-Out / Spatial Block CV + 全套验证指标
   （fixed-variogram conditional validation 标注，防数据泄漏）
+- 块体模型几何：三维规则父块（旋转/局部全局双向坐标变换/边界截断/空间查询）、
+  子块层级（固定比例 + 边界一级细分 + 几何验证）、block_id 稳定可复现
+- 地质域编码：GemPy 规则网格编码 + 封闭三角网格编码（闭合/非流形/重复面检查
+  门禁）、CENTROID_ONLY 标记、DOMAIN_CONFLICT 不重复计量
+- 体积占比：确定性采样（2/4/8 测试分辨率）、UNASSIGNED 单独记录、
+  占比总和 ≤1、三分辨率收敛性报告（数值近似，报告必注）
+- GemPy 适配器：lith_block C-order 提取、类别编码、输入哈希、质量报告
+- Parquet + VTU 输出：blocks / block_domain_fractions / metadata 三表 + 六面体
+  网格，按 run_id 独立目录，禁止覆盖历史成果
+- PyVista 三维展示：域着色、混合/未赋值块单独显示、水平/垂直切片、局部放大、
+  单击查询 block_id（渲染不修改原始坐标）
 - 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3f2-lock.txt`）
-- 自动化测试：204 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 +
+- 自动化测试：251 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 +
   域 15 + 组合 24 + 统计 15 + 空间统计 14 + 去丛集 10 + 变异函数 22 +
-  邻域 15 + 克里金 17 + 交叉验证 18）
+  邻域 15 + 克里金 17 + 交叉验证 18 + 块模型引擎 26 + 域编码 21）
 - 离屏渲染支持：无 GPU 亦可生成测试渲染图
 
 ## 目录结构
@@ -136,6 +164,10 @@ python src\run_engine\phase3f1_pipeline.py
 
 # 8. Phase 3F-2 演示管线（点位估值 → 三种交叉验证 → 邻域敏感性 → 可视化）
 python src\run_engine\phase3f2_pipeline.py
+
+# 9. Phase 3G-1 演示管线（GemPy 地质模型 → 块体网格 → 域编码与体积占比
+#    → 边界子块 → Parquet/VTU → 三维展示与收敛性；不执行块体克里金）
+python src\run_engine\phase3g1_pipeline.py
 ```
 
 开发环境验证基准：Windows 11 x64 / Python 3.12.10 / pip 26.3.1；

@@ -1,0 +1,45 @@
+# GeoLab — 块体模型网格配置（Phase 3G-1）
+# 全部参数为合成演示默认值；真实项目参数不得硬编码，须按项目单独配置并记录来源。
+#
+# 坐标约定（详见 src/block_model_engine/schemas.py BlockModelConfig）：
+#   世界坐标 X=Easting、Y=Northing、Z=Elevation（向上），右手系；
+#   网格原点 = 模型局部坐标最小角点（min corner）；
+#   旋转顺序：azimuth（自北+Z 轴顺时针，度）→ dip（绕 X'，向下为正，度）
+#             → roll（绕 Y''，逆时针为正，度）；
+#   extent 非整数倍块尺寸时最后一块截断（TRUNCATED），不生成范围外块体。
+
+default:
+  model_name: BLKMOD-DEMO
+  coordinate_crs: EPSG:32650            # 合成演示用投影，真实项目须显式配置
+  elevation_datum: synthetic-local-datum
+  unit: m                                # 长度单位；体积 m³
+  origin_x: 0.0
+  origin_y: 0.0
+  origin_z: -500.0
+  extent_x: 1000.0
+  extent_y: 1000.0
+  extent_z: 500.0
+  rotation_azimuth: 0.0                  # 度，自北顺时针
+  rotation_dip: 0.0                      # 度，向下为正
+  rotation_roll: 0.0                     # 度，逆时针为正
+  parent_block_size_x: 50.0
+  parent_block_size_y: 50.0
+  parent_block_size_z: 50.0
+  subblocking_mode: boundary_one_level   # none | fixed_ratio | boundary_one_level
+  fixed_ratio_x: 2
+  fixed_ratio_y: 2
+  fixed_ratio_z: 2
+  min_subblock_size: 5.0
+  max_subdivision_level: 2
+  max_blocks: 200000
+  fraction_resolution: 4                 # 体积占比采样（2/4/8 测试分辨率）
+
+# 边界细分判定
+boundary_refine:
+  mixed_threshold: 0.02                  # 最大域占比 < 1-threshold 视为边界块
+  refine_ratio: [2, 2, 2]
+
+# 体积占比收敛性（测试分辨率，不代表生产参数）
+fraction_convergence:
+  resolutions: [2, 4, 8]
+  default_resolution: 4

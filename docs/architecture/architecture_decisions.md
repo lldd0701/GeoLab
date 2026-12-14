@@ -263,3 +263,64 @@ src/
   独立实现对照（差异 ~1e-15）；演示运行 `F2-20261214-152522-2aaa9e`
   （点位估值 731 目标、LOOCV/留孔/空间分块、邻域敏感性、10 张图）。
 
+## ADR-008：块体模型几何与地质域编码（采纳，2026-12-14，Phase 3G-1）
+
+**背景**：建立规则块体模型几何框架、子块、地质域编码与体积占比，
+为后续块体克里金与资源量估算打基础。本阶段不执行块体克里金、
+不计算吨位/金属量、不进行资源量分类。
+
+**决策**：
+
+- 模块：`src/block_model_engine/`（原空目录，本阶段填充）——`schemas.py`
+  （Block Schema/域占比 Schema/元数据/BlockKrigingInput 接口）、
+  `grid.py`（规则网格+旋转+双向坐标变换+查询）、`subblocking.py`
+  （固定比例与边界一级细分+几何验证）、`domain_coding.py`（规则网格
+  编码、封闭网格编码与网格检查、CENTROID_ONLY 标记）、
+  `volume_fraction.py`（确定性采样 2/4/8 + 收敛性）、`gempy_adapter.py`、
+  `export.py`（Parquet/VTU）、`visualization.py`（PyVista，含交互 pick）；
+  配置 `config/algorithm_profiles/block_model.yaml`；
+  演示管线 `src/run_engine/phase3g1_pipeline.py`。
+- **坐标与旋转约定**（禁止屏幕/渲染坐标）：世界 X=Easting、Y=Northing、
+  Z=Elevation（向上），右手系；网格原点=模型局部**最小角点**；旋转顺序
+  azimuth（绕 Z，自北 +Y 顺时针）→ dip（绕 X'，向下为正）→ roll
+  （绕 Y''，逆时针为正）；全局→局部 `R = R_y(roll)·R_x(dip)·R_az`，
+  其中 `R_az = [[sin az, cos az, 0], [−cos az, sin az, 0], [0,0,1]]`
+  （az=0 主轴指北、az=90 指东）；局部→全局 Rᵀ。测试锁定 az=90 恒等、
+  az=0 主轴 +Y、往返一致、矩阵正交。
+- 网格：nx,ny,nz=ceil(extent/size)，边界块截断（geometry_status=
+  TRUNCATED、真实尺寸保存），不生成范围外块体；block_id =
+  `{model}-P{i:05d}-{j:05d}-{k:05d}`（稳定可复现）；分块（chunk）生成、
+  max_blocks 上限与内存估算；按 bbox 与 block_id 查询。
+- 子块：第一版固定比例细分 + 边界块一级细分（体积分数混合判定
+  max_domain_fraction < 1−0.02 或相邻块域变化）；验证器强制：子块互不
+  重叠、完全在父块内、体积和=父块体积、ID 唯一、parent 可追溯、
+  无零/负体积；细分层级受 max_subdivision_level 限制（禁止无限细分）。
+- 域编码：优先 Regular Grid Coding（GemPy lith_block 经适配器转
+  GeoClassificationGrid，变换一致时按最近单元索引）；Closed Mesh Coding
+  使用前必须通过网格检查（闭合性/非流形边/重复面/退化面/包围盒与期望
+  范围一致性），不闭合或坐标不一致的实体不得用于正式编码；仅中心点
+  编码必须标记 CENTROID_ONLY 仅供展示；重叠实体 hits>1 不静默重复计量。
+- 体积占比：确定性规则采样（2×2×2/4×4×4/8×8×8，测试分辨率，非生产
+  参数），默认 4；UNASSIGNED 单独记录；DOMAIN_CONFLICT 单独记录且不
+  重复计量；各域占比总和 ≤1（容差 1e-9）；收敛性对比 2/4/8 并报告
+  最大占比差；数值近似方法写入报告；精确几何求交接口预留。
+- GemPy 适配：`raw_arrays.lith_block`（展平 C-order i,j,k，实测）+ 
+  `grid.regular_grid.extent/resolution/dx`（实测 20 分辨率→dx=50）；
+  lith_block 哈希保留；save_model 有开发中提示，不作为唯一数据来源；
+  类别编码保留并允许外部覆盖；不改 Phase 3C 历史模型。
+- 数据输出：`data/processed/block_models/<run_id>/` 三个 Parquet
+  （blocks / block_domain_fractions / block_model_metadata）+ VTU；
+  品位/吨位/金属量字段不存在（未估值保持 NULL）；每次运行独立 run_id。
+- 未来 Block Kriging：只定义 `BlockKrigingInput` 接口（block_id/质心/
+  尺寸/几何体积/估值域/域占比/变异函数模型 ID）；下一阶段采用
+  **离散化块体克里金**，必须计算点-块与块-块平均协方差，禁止把点位
+  克里金平均宣称为块体克里金。
+- 性能：分块生成、不构造无上限三维数组、不建 N×N 矩阵、记录几何与
+  占比耗时及文件大小、高分辨率模型发资源预警（max_blocks 拦截）。
+- 依赖：**零新增**第三方依赖（复用 numpy/pandas/pyarrow/pyvista/gempy）；
+  锁定文件维持 59 包。
+- 验证：新增 **47 项**测试（网格/坐标变换/子块/导出 26，域编码/体积
+  占比/GemPy 适配 21），全量 **251 项**测试通过；演示运行
+  `G1-20261214-155825-141f16`（4000 父块，400 混合父块细分 3200 子块，
+  子块验证通过，占比 2/4/8 收敛 0.25→0.125，7 张图）。
+
