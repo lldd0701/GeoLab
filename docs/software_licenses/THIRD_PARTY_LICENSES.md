@@ -1,12 +1,14 @@
 # GeoLab — Third-Party Licenses
 
-本文件记录 GeoLab 虚拟环境（Python 3.12.10）中全部 51 个发行包的名称、版本与许可证。
+本文件记录 GeoLab 虚拟环境（Python 3.12.10）中全部 58 个发行包的名称、版本与许可证。
 信息提取自两处：① 本地 `.venv` 各包 dist-info/METADATA 的 License / License-Expression 字段；
 ② PyPI 官方元数据（`https://pypi.org/pypi/<name>/<version>/json` 的 `license_expression`）。
 
 > 说明：本项目暂未附加自有 LICENSE 文件（等待许可证与知识产权审查完成）。
 > 公开代码时请同时遵守下表中各依赖的许可证义务，尤其注意 **GemPy 三件套为
-> EUPL-1.2（含互惠条款）**——对 GemPy 源代码的修改须以 EUPL-1.2 开源。
+> EUPL-1.2（含互惠条款）**——对 GemPy 源代码的修改须以 EUPL-1.2 开源；
+> **GSTools 组件为 LGPL-3.0**——作为独立组件调用不触发传播义务，
+> 但不得静态链接或复制其源代码。
 
 ## 核心科学计算与可视化
 
@@ -35,6 +37,18 @@
 | cyclopts | 5.7.5 | Apache-2.0 | METADATA |
 | docstring_parser | 0.18.0 | MIT | METADATA |
 | typing-inspection | 0.4.5 | MIT | PyPI |
+
+## 地质统计（GSTools，注意 LGPL-3.0）
+
+| 包 | 版本 | 许可证 | 来源 |
+|---|---|---|---|
+| gstools | 1.7.0 | LGPL-3.0 | METADATA |
+| gstools_cython | 1.2.0 | LGPL-3.0-or-later | METADATA |
+| emcee | 3.1.6 | MIT | METADATA |
+| hankel | 1.2.2 | MIT | METADATA |
+| meshio | 5.3.5 | MIT | METADATA |
+| mpmath | 1.4.1 | BSD-3-Clause | METADATA |
+| pyevtk | 1.7.0 | MIT | METADATA |
 
 ## 数据工程
 
@@ -111,5 +125,8 @@
 4. **MIT**（pyvista/pydantic/pytest 等）：保留版权与许可声明。
 5. **MPL-2.0**（certifi）：文件级 copyleft，修改须以 MPL-2.0 提供修改文件。
 6. **PSF-2.0**（typing_extensions）：保留 PSF 版权声明。
+7. **LGPL-3.0**（gstools / gstools_cython）：本项目以独立组件方式调用 GSTools
+   （未修改、未静态链接其源代码），无需开源自有代码；如未来修改或打包 GSTools
+   源码，须以 LGPL-3.0 提供修改部分。
 
 未发现 GPL/AGPL 依赖。未发现需要额外公开源码的复制型依赖。

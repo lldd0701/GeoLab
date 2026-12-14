@@ -110,6 +110,8 @@ src/
 - 2026-12-14（Phase 4 发布准备）：公开展示前脱敏——移除文档与锁定文件中的本机绝对路径（以 `<PROJECT_ROOT>` 替代），`src/visualization/smoke_test.py` 截图输出路径改为项目相对路径。
 - 2026-12-14（Phase 3C）：安装 GemPy 2026.0.3（NumPy 后端）；首个合成演示模型跑通；PyVista 三维展示与 10 项测试完成；生成 `requirements-phase3c-lock.txt`。
 - 2026-12-14（Phase 3D）：钻孔数据引擎与 QA/QC 完成——六类数据模型、数据字典、Minimum Curvature 轨迹、16 条 QA/QC 规则、三维钻孔可视化；新增 35 项测试；无新增依赖。
+- 2026-12-14（Phase 3E）：矿化域/组合样/品位统计三引擎完成；新增 54 项测试（全量 108）；新增 pyarrow 26.0.1；演示运行 E3-20261214-134245-a737fc。
+- 2026-12-14（Phase 3F-1）：GSTools 1.7.0（LGPL-3.0）引入；空间统计/去丛集/变异函数三引擎完成；新增 46 项测试（全量 154）；演示运行 F1-20261214-143820-da26de；ADR-006。
 
 ## ADR-005：矿化域、组合样与品位统计基线（采纳，2026-12-14，Phase 3E）
 
@@ -142,4 +144,57 @@ src/
   pip check 无冲突。
 - 验证：新增 54 项测试（域 15、组合 24、统计 15），全量 108 项测试通过；
   演示运行 `E3-20261214-134245-a737fc`：24 个组合样、17 条异常记录（0 ERROR）。
+
+## ADR-006：空间统计、去丛集与 3D 变异函数基线（采纳，2026-12-14，Phase 3F-1）
+
+**背景**：为后续三维地质统计估值建立空间统计、去丛集与变异函数能力。
+本阶段不执行块体模型、克里金估值与资源量计算。
+
+**决策**：
+
+- 模块：新增 `src/spatial_statistics_engine`（空间定位与统计）、
+  `src/declustering_engine`（3D 单元去丛集）、`src/variogram_engine`
+  （实验/孔内/理论变异函数）三个平级模块；
+  合成场生成器 `src/run_engine/phase3f1_generate_synthetic.py`、
+  演示管线 `src/run_engine/phase3f1_pipeline.py`。
+- 地质统计组件：**GSTools 1.7.0**（LGPL-3.0，Python 3.12 兼容，
+  预编译 wheel，无本地 Cython 编译）；未安装 gstools[rust] /
+  PyKrige / SciKit-GStat / GeostatsPy / PyGSLIB。
+- 空间定位：组合样中点 `mid_md=(from+to)/2` 经 Minimum Curvature 轨迹
+  `query_md` 换算真实三维坐标（禁止孔口坐标 + 深度近似）；输出 15 列
+  标准空间样品表（Parquet + CSV）；单位不一致阻断；外推/缺失轨迹单独记录。
+- 空间统计：XYZ 范围、最近邻距离与聚集指数、成对距离统计、钻孔间距、
+  域密度、搜索距离配对计数；全部基于 scipy.spatial.cKDTree，
+  不构造全 N×N 距离矩阵；大样本支持 sampling_size + 固定 seed。
+- 去丛集：Deutsch 3D 单元法；支持多网格原点偏移（默认每维 3 档 ×27）
+  消除网格相位；权重约定 Σw=n（分域独立归一）；输出不同 cell size 的
+  敏感性分析表。**去丛集结果不自动替代算术平均；不以“加权均值最低”
+  自动选择 cell size；不默认将权重应用于克里金输入**——权重与诊断
+  供地质统计人员审查。
+- 实验变异函数（GSTools 1.7 函数式 API `vario_estimate_unstructured`，
+  pos 须 (3,N)）：全向 + 3D 方向（azimuth/plunge → 单位向量
+  `(sin az·cos pl, cos az·cos pl, −sin pl)`，方位自北顺时针、
+  倾伏向下为正）；Angular Tolerance / Bandwidth / Lag / Max Lag /
+  Pair Count 全部记录；Matheron（默认）与 Cressie-Hawkins（稳健对照）；
+  按估值域、按元素独立计算，不跨域混合。
+- Downhole 变异函数：只使用同孔、同域组合样配对，按孔内测深差
+  作为滞后距离；不将不同钻孔的空间距离混入。
+- 理论拟合（GSTools `fit_variogram`，就地更新模型、返回三元组）：
+  Spherical / Exponential / Gaussian，nugget + sill + range；
+  记录拟合方法（scipy trf + soft_l1 损失）、目标函数、残差与 R²；
+  **不以 R² 单一指标决定模型**；参数受地质合理性约束（range>0、
+  nugget≥0、sill>nugget）；人工参数注入走 manual 分支并记录；
+  嵌套结构预留接口；主方向必须人工输入并记录来源，
+  不把全局 XYZ 默认当矿床主方向。
+- 纪律：不自动特高品位截顶；数据不足明确报告；所有结果保留输入 SHA-256；
+  合成数据不得冒充真实矿床成果。
+- 测试数据：Cholesky 协方差分解生成六类合成空间场（各向同性/各向异性/
+  高块金/短变程/非均匀采样/双域，固定种子，精确目标协方差），
+  仅存放于 tests/fixtures。
+- 依赖：新增 gstools 1.7.0 及 6 个传递依赖（gstools_cython/emcee/hankel/
+  meshio/mpmath/pyevtk），其余 51 包不变；pip check 无冲突；
+  生成 `requirements-phase3f1-lock.txt`（58 包）。
+- 验证：新增 46 项测试（空间统计 14、去丛集 10、变异函数 22），
+  全量 154 项测试通过；演示运行 `F1-20261214-143820-da26de`：
+  16 个空间样品、10 张图、去丛集与变异函数输出完整。
 

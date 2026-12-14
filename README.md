@@ -5,8 +5,8 @@
 以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
 为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
 
-> **状态**：Phase 3E 已完成——矿化域管理、钻孔样品组合与品位统计分析交付并通过验证。
-> Phase 1 至 Phase 3E 全部阶段完成。本仓库不包含任何真实地质数据。
+> **状态**：Phase 3F-1 已完成——空间统计、3D 去丛集与变异函数（GSTools）交付并通过验证。
+> Phase 1 至 Phase 3F-1 全部阶段完成。本仓库不包含任何真实地质数据。
 
 ## 开发历程
 
@@ -19,6 +19,7 @@
 | Phase 3C | GemPy 隐式建模（gempy 2026.0.3 + gempy_engine 2026.0.3.post1 + gempy_viewer 2026.0.5，NumPy 后端） | ✅ 完成 |
 | Phase 3D | 钻孔数据引擎与 QA/QC（标准化、轨迹、质量检查） | ✅ 完成 |
 | Phase 3E | 矿化域管理、组合样与品位统计（Domain/Compositing/Statistics） | ✅ 完成 |
+| Phase 3F-1 | 空间统计、3D 去丛集与变异函数（GSTools 1.7.0，实验/方向/孔内/理论拟合） | ✅ 完成 |
 
 Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
 模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
@@ -37,6 +38,16 @@ Phase 3E 关键记录：全量 108 项自动化测试全部通过（Phase 3D 54 
 `outputs/reports/phase3e_final_report.md`。**本阶段演示使用合成数据
 （tests/fixtures），尚未经过真实矿区数据验证；不含克里金与资源量估算。**
 
+Phase 3F-1 关键记录：全量 154 项自动化测试全部通过（Phase 3E 108 项 + 本阶段 46 项）；
+GSTools 1.7.0（LGPL-3.0，无本地 Cython 编译）；组合样三维空间定位（Minimum
+Curvature 轨迹、标准空间样品表）、空间统计（最近邻/成对距离/钻孔间距/域密度，
+cKDTree 实现）、3D 单元去丛集（多网格偏移、Σw=n 约定、敏感性分析，仅诊断参考）、
+实验变异函数（全向/方向/Downhole，Matheron 与 Cressie-Hawkins）与理论拟合
+（Spherical/Exponential/Gaussian，不自动选模型）；决策记录 ADR-006；
+演示运行 `F1-20261214-143820-da26de`（16 个空间样品、10 张图）。
+**本阶段全部演示基于合成数据（Cholesky 合成场与合成钻孔组合样），
+未经过真实矿区数据验证；不执行块体模型、克里金与资源量估算。**
+
 ## 特性
 
 - 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
@@ -50,8 +61,16 @@ Phase 3E 关键记录：全量 108 项自动化测试全部通过（Phase 3D 54 
   Parquet + CSV 输出（pyarrow 26.0.1）
 - 品位统计引擎：描述统计、分域统计、多元素相关、特高品位截顶敏感性分析
   （仅分析，禁止默认截顶）
-- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3e-lock.txt`）
-- 自动化测试：108 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 + 域 15 + 组合 24 + 统计 15）
+- 空间统计引擎：组合样三维空间定位（Minimum Curvature 轨迹）、最近邻/成对距离/
+  钻孔间距/域密度（cKDTree，无 N×N 距离矩阵）
+- 去丛集引擎：3D 单元去丛集（Deutsch 单元法、多网格偏移、Σw=n），
+  输出权重与敏感性诊断（不自动替代算术平均）
+- 变异函数引擎：全向/三维方向/孔内（Downhole）实验变异函数
+  （Matheron 默认、Cressie-Hawkins 对照）+ Spherical/Exponential/Gaussian
+  理论拟合（GSTools 1.7.0，参数可追溯，不自动选模型）
+- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3f1-lock.txt`）
+- 自动化测试：154 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 +
+  域 15 + 组合 24 + 统计 15 + 空间统计 14 + 去丛集 10 + 变异函数 22）
 - 离屏渲染支持：无 GPU 亦可生成测试渲染图
 
 ## 目录结构
@@ -75,8 +94,8 @@ logs/          安装与运行日志（不进入版本库）
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. 安装锁定依赖（含 numpy/pandas/scipy/vtk/pyvista/gempy/pyarrow 等）
-python -m pip install -r requirements-phase3e-lock.txt
+# 2. 安装锁定依赖（含 numpy/pandas/scipy/vtk/pyvista/gempy/pyarrow/gstools 等）
+python -m pip install -r requirements-phase3f1-lock.txt
 
 # 3. 运行测试
 python -m pytest tests -v
@@ -90,6 +109,9 @@ python src\visualization\gempy_visualization.py   # 加 --interactive 打开交�
 
 # 6. Phase 3E 演示管线（矿化域 → 组合样 → 品位统计）
 python src\run_engine\phase3e_pipeline.py
+
+# 7. Phase 3F-1 演示管线（空间定位 → 空间统计 → 去丛集 → 变异函数 → 理论拟合）
+python src\run_engine\phase3f1_pipeline.py
 ```
 
 开发环境验证基准：Windows 11 x64 / Python 3.12.10 / pip 26.3.1；
@@ -106,8 +128,9 @@ python src\run_engine\phase3e_pipeline.py
 ## 许可证
 
 **尚未选定**：本项目暂未附加 LICENSE。在许可证确定前，代码默认保留所有权利；
-如欲复用请先联系维护者。计划引入的 GemPy 系组件为 EUPL-1.2（含互惠条款），
-最终许可证选择需与该依赖兼容（详见 THIRD_PARTY_NOTICES.md）。
+如欲复用请先联系维护者。已引入的 GemPy 系组件为 EUPL-1.2（含互惠条款）、
+GSTools 为 LGPL-3.0（独立组件调用，无传播义务），最终许可证选择需与
+这些依赖兼容（详见 `docs/software_licenses/THIRD_PARTY_LICENSES.md`）。
 
 ## 文档
 
