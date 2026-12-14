@@ -1,0 +1,6 @@
+hole_id,from_depth,to_depth,lithology_code,lithology_description
+DH-001,0.0,60.0,OVB,Overburden
+DH-001,60.0,120.0,SKN,Skarn
+DH-001,120.0,200.0,POR,Porphyry
+DH-002,0.0,100.0,OVB,Overburden
+DH-002,100.0,300.0,SKN,Skarn

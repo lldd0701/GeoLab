@@ -1,0 +1,5 @@
+hole_id,from_depth,to_depth,domain_id,confidence
+DH-001,0,100,ED-01,high
+DH-001,100,193,ED-02,high
+DH-002,0,150,ED-01,high
+DH-002,150,300,ED-03,high

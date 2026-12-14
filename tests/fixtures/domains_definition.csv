@@ -1,0 +1,7 @@
+domain_id,domain_name,domain_type,domain_code,description,parent_domain_id,source_type,source_reference,confidence
+ED-01,Upper Zone,ESTIMATION,E1,上部估值域,,manual_interval,人工解释 V1,high
+ED-02,Lower Zone A,ESTIMATION,E2,下部估值域 A,,manual_interval,人工解释 V1,high
+ED-03,Lower Zone B,ESTIMATION,E3,下部估值域 B,,manual_interval,人工解释 V1,high
+LD-01,Overburden,LITHOLOGICAL,OVB,覆盖层,,lithology_mapping,岩性编码映射,high
+LD-02,Skarn,LITHOLOGICAL,SKN,矽卡岩,,lithology_mapping,岩性编码映射,high
+LD-03,Porphyry,LITHOLOGICAL,POR,斑岩,,lithology_mapping,岩性编码映射,high

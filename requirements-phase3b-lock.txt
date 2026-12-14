@@ -1,0 +1,52 @@
+# GeoLab - Phase 3B 依赖锁定文件（全量：含 Phase 3A + 3B）
+# 生成时间: 2026-12-14 12:29:26 +08:00
+# Python: 3.12.10
+# pip: 26.3.1
+# 环境: <PROJECT_ROOT>\.venv
+# Phase3B 解析报告: <PROJECT_ROOT>\logs\phase3b_resolve.json
+# Phase3B 安装报告: <PROJECT_ROOT>\logs\phase3b_install_report.json
+# Phase3B 安装来源: https://repo.huaweicloud.com/repository/pypi/simple/ (华为云官方镜像)
+# Phase3B 安装命令: python -m pip install --isolated --index-url <above> vtk==9.7.2 pyvista==0.49.3
+# Phase3A 锁定: <PROJECT_ROOT>\requirements-phase3a-lock.txt
+attrs==26.1.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6
+contourpy==1.4.0
+cycler==0.12.1
+cyclopts==5.7.5
+docstring_parser==0.18.0
+fonttools==4.69.1
+idna==3.22
+iniconfig==2.3.1
+kiwisolver==1.5.1
+markdown-it-py==4.3.0
+matplotlib==3.11.2
+mdurl==0.1.2
+numpy==2.5.5
+packaging==26.4
+pandas==2.3.3
+pillow==13.0.0
+platformdirs==4.14.10
+pluggy==1.7.0
+pooch==1.9.0
+Pygments==2.21.0
+pyparsing==3.3.3
+pyproj==3.8.0
+pytest==9.2.0
+python-dateutil==4.0.0
+pytz==2026.6
+pyvista==0.49.3
+pyvista-validation==0.2.2
+requests==2.34.2
+rich==15.0.0
+rich-rst==2.2.0
+scipy==1.18.1
+scooby==0.12.1
+setuptools==84.2.1
+shapely==2.2.0
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+vtk==9.7.2
+wheel==0.48.0

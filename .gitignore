@@ -1,0 +1,38 @@
+# --- GeoLab .gitignore ---
+# Python virtual environment
+.venv/
+venv/
+
+# Python bytecode / caches
+__pycache__/
+pycache/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Project data (raw drillhole data, processed data, reference data — never commit)
+data/
+
+# Generated outputs (large 3D models, meshes, renders, sections, reports)
+outputs/
+
+# Logs
+logs/
+
+# Editor / IDE local config
+.vscode/
+
+# Blender local files / backup files
+*.blend1
+*.blend2
+
+# Environment secrets
+.env
+.env.*
+
+# OS junk
+Thumbs.db
+.DS_Store

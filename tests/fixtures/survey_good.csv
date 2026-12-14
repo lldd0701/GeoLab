@@ -1,0 +1,11 @@
+hole_id,md,azimuth,inclination,inclination_convention,azimuth_reference
+DH-001,0.0,0.0,0.0,down_from_vertical,true_north
+DH-001,50.0,0.0,0.0,down_from_vertical,true_north
+DH-001,100.0,0.0,0.0,down_from_vertical,true_north
+DH-001,150.0,0.0,0.0,down_from_vertical,true_north
+DH-001,200.0,0.0,0.0,down_from_vertical,true_north
+DH-002,0.0,0.0,20.0,down_from_vertical,true_north
+DH-002,75.0,45.0,20.0,down_from_vertical,true_north
+DH-002,150.0,90.0,20.0,down_from_vertical,true_north
+DH-002,225.0,135.0,20.0,down_from_vertical,true_north
+DH-002,300.0,180.0,20.0,down_from_vertical,true_north

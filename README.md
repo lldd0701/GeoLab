@@ -1,0 +1,117 @@
+# GeoLab
+
+模块化三维地质建模系统代码库（开发代号 **GeoLab**）。
+
+以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
+为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
+
+> **状态**：Phase 3E 已完成——矿化域管理、钻孔样品组合与品位统计分析交付并通过验证。
+> Phase 1 至 Phase 3E 全部阶段完成。本仓库不包含任何真实地质数据。
+
+## 开发历程
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| Phase 1 | 环境审计（硬件、磁盘、已有软件清单） | ✅ 完成 |
+| Phase 2 | 开发环境初始化（Python 3.12.10 / Git / VS Code / 虚拟环境） | ✅ 完成 |
+| Phase 3A | 基础科学计算环境（NumPy / Pandas / SciPy / pyproj 等） | ✅ 完成 |
+| Phase 3B | PyVista 三维可视化（VTK 9.7.2 + PyVista 0.49.3） | ✅ 完成 |
+| Phase 3C | GemPy 隐式建模（gempy 2026.0.3 + gempy_engine 2026.0.3.post1 + gempy_viewer 2026.0.5，NumPy 后端） | ✅ 完成 |
+| Phase 3D | 钻孔数据引擎与 QA/QC（标准化、轨迹、质量检查） | ✅ 完成 |
+| Phase 3E | 矿化域管理、组合样与品位统计（Domain/Compositing/Statistics） | ✅ 完成 |
+
+Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
+模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
+
+Phase 3D 关键记录：54 项自动化测试全部通过；六类钻孔数据标准模型与数据字典、
+16 条 QA/QC 规则、Minimum Curvature 轨迹（ADR-004）；最终报告
+`outputs/reports/phase3d_final_report.md`。**QA/QC 演示使用合成数据
+（tests/fixtures），尚未经过真实矿区数据验证。**
+
+Phase 3E 关键记录：全量 108 项自动化测试全部通过（Phase 3D 54 项 + 本阶段 54 项）；
+矿化域管理（五类域、统一 Schema、版本历史、MIXED_DOMAIN 处理）、固定长度组合样
+（长度加权、残余/检出限/单位策略、Parquet 输出）与品位统计（描述统计、分域统计、
+特高品位敏感性分析，禁止默认截顶）；决策记录 ADR-005；算法说明
+`docs/architecture/algorithm_compositing.md`；数据字典
+`docs/data_dictionary/phase3e_data_dictionary.md`；最终报告
+`outputs/reports/phase3e_final_report.md`。**本阶段演示使用合成数据
+（tests/fixtures），尚未经过真实矿区数据验证；不含克里金与资源量估算。**
+
+## 特性
+
+- 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
+  地质统计、块模型、矿体引擎、资源引擎、数据交换、可视化、验证、运行引擎、核心、智能体）
+- 钻孔数据工程：六类标准数据模型（Collar/Survey/Lithology/Assay/Structure/Density）、
+  原始/标准字段分离、16 条 QA/QC 规则（ERROR/WARNING/INFO 分级）、SHA-256 与 run_id 溯源
+- Minimum Curvature 三维钻孔轨迹：任意 MD 查询、样品区间空间定位、外推标记
+- GemPy 2026.0.3 地质建模引擎（NumPy 后端，无 GPU 要求）
+- 矿化域管理：五类域统一 Schema、域版本历史、估值域互斥、MIXED_DOMAIN 处理
+- 组合样引擎：固定长度、长度加权、按孔按估值域独立、残余/检出限/单位策略、
+  Parquet + CSV 输出（pyarrow 26.0.1）
+- 品位统计引擎：描述统计、分域统计、多元素相关、特高品位截顶敏感性分析
+  （仅分析，禁止默认截顶）
+- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3e-lock.txt`）
+- 自动化测试：108 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 + 域 15 + 组合 24 + 统计 15）
+- 离屏渲染支持：无 GPU 亦可生成测试渲染图
+
+## 目录结构
+
+```
+config/        配置（模式、坐标注册表、算法配置、验证规则）
+data/          本地数据（不进入版本库）
+src/           16 个平级业务模块
+tests/         自动化测试
+docs/          架构决策（ADR）、数据字典、算法规格、许可证记录
+outputs/       模型、网格、剖面、渲染、报告（不进入版本库）
+logs/          安装与运行日志（不进入版本库）
+```
+
+## 快速开始
+
+要求：Windows 10/11 x64，Python 3.12.10（64 位）。
+
+```powershell
+# 1. 创建虚拟环境
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2. 安装锁定依赖（含 numpy/pandas/scipy/vtk/pyvista/gempy/pyarrow 等）
+python -m pip install -r requirements-phase3e-lock.txt
+
+# 3. 运行测试
+python -m pytest tests -v
+
+# 4. 三维可视化冒烟（离屏生成截图到 outputs/renders/）
+python src\visualization\smoke_test.py
+
+# 5. 构建首个 GemPy 合成演示模型（Synthetic Demo）
+python src\geology_engine\gempy_smoke_test.py
+python src\visualization\gempy_visualization.py   # 加 --interactive 打开交互窗口
+
+# 6. Phase 3E 演示管线（矿化域 → 组合样 → 品位统计）
+python src\run_engine\phase3e_pipeline.py
+```
+
+开发环境验证基准：Windows 11 x64 / Python 3.12.10 / pip 26.3.1；
+离屏渲染在无独立 GPU（核显）机器上验证通过。
+
+## 数据政策
+
+本仓库**不包含任何真实地质数据**：无钻孔数据、无公司数据、无矿体模型。
+所有测试几何体均为合成 Demo Geometry（软件功能验证用）；钻孔测试数据仅存放于
+`tests/fixtures/`，为人工构造的单元测试数据。`data/`、`outputs/`、
+`logs/` 目录被 Git 排除；原始数据保持只读并记录 SHA-256，
+禁止将真实数据提交进仓库（见 CONTRIBUTING.md）。
+
+## 许可证
+
+**尚未选定**：本项目暂未附加 LICENSE。在许可证确定前，代码默认保留所有权利；
+如欲复用请先联系维护者。计划引入的 GemPy 系组件为 EUPL-1.2（含互惠条款），
+最终许可证选择需与该依赖兼容（详见 THIRD_PARTY_NOTICES.md）。
+
+## 文档
+
+- [架构决策记录](docs/architecture/architecture_decisions.md)
+- [第三方组件与许可证](THIRD_PARTY_NOTICES.md)
+- [贡献指南](CONTRIBUTING.md)
+- [安全策略](SECURITY.md)

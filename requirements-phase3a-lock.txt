@@ -1,0 +1,33 @@
+# GeoLab - Phase 3A 依赖锁定文件
+# 生成时间: 2026-12-14 11:15:42 +08:00
+# Python: 3.12.10
+# pip: 26.3.1
+# 环境: <PROJECT_ROOT>\.venv
+# 解析报告: <PROJECT_ROOT>\logs\phase3a_resolve.json (官方 https://pypi.org/simple 解析)
+# 安装报告: <PROJECT_ROOT>\logs\phase3a_install_report.json
+# 安装来源: https://mirrors.huaweicloud.com/repository/pypi/simple/ (华为云官方镜像)
+# 安装命令: python -m pip install --isolated --index-url <above> numpy "pandas>=2.2,<3.0" scipy matplotlib pyproj shapely pytest
+certifi==2026.11.20
+colorama==0.4.6
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+iniconfig==2.3.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+numpy==2.5.5
+packaging==26.4
+pandas==2.3.3
+pillow==13.0.0
+pluggy==1.7.0
+Pygments==2.21.0
+pyparsing==3.3.3
+pyproj==3.8.0
+pytest==9.2.0
+python-dateutil==4.0.0
+pytz==2026.6
+scipy==1.18.1
+setuptools==84.2.1
+shapely==2.2.0
+tzdata==2026.6
+wheel==0.48.0
