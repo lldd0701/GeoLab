@@ -1,0 +1,48 @@
+# GeoLab — 资源评价配置（Phase 3H）
+# 全部参数为合成演示默认值；真实项目参数不得硬编码，须按项目单独配置并记录来源。
+#
+# 纪律：
+#   - 密度无真实数据的域 → NULL，禁止自动填入假设值；
+#     经审核的域平均密度必须显式标记（audited + 审核人）；
+#   - 吨位/金属量只计 active leaf 块体（is_active & is_leaf）；
+#   - 品位百分数 → Metal = Tonnes × Grade/100；g/t 或 ppm → /1,000,000；
+#   - cutoff 为测试参数：不自动假定经济边界品位，不把技术边界品位
+#     称为经济可采边界品位；
+#   - 资源分类只记录证据与人工确认，不自动确定类别；
+#     本阶段不计算储量、不生成经济可采结论。
+
+default:
+  input_run_id: G2-20261214-170320-5a69f8    # 3G-2 估值运行（合成演示）
+  block_model_id: G2-DEMO-M1
+
+density:
+  method: DOMAIN_MEAN_AUDITED             # DOMAIN_MEAN_AUDITED | DOMAIN_MEAN_FROM_SAMPLES
+  density_basis: DRY_BULK_DENSITY         # DRY_BULK_DENSITY | APPARENT_DENSITY | OTHER
+  density_unit: t/m3
+  physical_bounds: [1.0, 4.5]             # 仅异常检查，不截断
+  outlier_k: 3.0                          # 域内统计 k·σ
+  audited_domain_densities:               # 经审核的域平均密度（t/m3，显式参数）
+    "1": 2.65
+    "2": 2.85
+  reviewer: SYNTH-QP-DEMO                 # 合成演示审核人（非真实 QP）
+  audited_note: "合成演示参数：按域平均密度，非真实矿区测定值"
+
+grade_units:                               # 品位口径（决定金属量公式）
+  Mo: percent
+  Cu: percent
+  Re: g/t
+  Au: g/t
+  Ag: g/t
+
+cutoffs:                                   # 测试参数，不代表经济边界
+  percent_elements: [0.03, 0.05, 0.08, 0.10, 0.15, 0.20]
+  gt_elements: [0.5, 1.0, 2.0, 3.0, 5.0]
+  scope: BLOCK                             # BLOCK（块合成品位）| DOMAIN（域品位）
+
+classification:
+  status: PENDING_QP_REVIEW                # 只记录证据；不自动分类
+  cv_scheme: leave_one_hole_out
+  cv_analyte: Mo
+
+runtime:
+  volume_tol: 1.0e-6

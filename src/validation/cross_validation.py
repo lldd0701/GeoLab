@@ -30,10 +30,15 @@ def _fold_metrics(actual: list[float], predicted: list[float],
     arr_p = np.asarray(predicted, dtype=float)
     if arr_a.size == 0:
         return {"fold": fold_key, "n": 0}
-    err = arr_p - arr_a
+    valid = np.isfinite(arr_p)
+    n_failed = int((~valid).sum())
+    err = arr_p[valid] - arr_a[valid]
+    if err.size == 0:
+        return {"fold": fold_key, "n": int(arr_a.size), "n_failed": n_failed}
     return {
         "fold": fold_key,
-        "n": int(arr_a.size),
+        "n": int(err.size),
+        "n_failed": n_failed,
         "me": float(np.mean(err)),
         "mae": float(np.mean(np.abs(err))),
         "rmse": float(np.sqrt(np.mean(err ** 2))),

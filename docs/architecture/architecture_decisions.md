@@ -390,3 +390,58 @@ src/
 
 **验证**：全量 298 项测试通过；演示运行 `G2-20261214-170320-5a69f8`；
 GitHub main 提交 `phase3g2: block kriging engine`（不打 Tag）。
+
+## ADR-010：Phase 3H 资源评价（复用块体模型 + 密度 + 吨位/金属量 + 边界品位 + 分类证据）
+
+- 状态：已接受（2026-12-14）
+- 背景：Phase 3G-2 已产出块体模型（几何、域体积占比、多元素块体克里金
+  与方差）。3H 将其转化为吨位/品位/金属量与品位-吨位曲线，形成资源估算
+  工作流；不重新开发克里金、统计与三维可视化引擎。
+- 决策：
+  - 代码落 `src/resource_engine/`（ADR-001 规划的顶层目录，此前为空）：
+    schemas / density / tonnage / cutoff / classification 五模块。
+  - 密度：`DensityRow` 口径含 density_basis 与 density_unit；统计与
+    异常检查（物理界 + 域内 k·σ）只标记不删除；赋值方法 AUDITED
+    （经审核域平均密度：显式参数 + 审核人，缺失域不回退）与
+    FROM_SAMPLES（域样品均值）两种；无真实数据域 → density/tonnage
+    NULL，禁止自动假设值。
+  - 吨位：只计 is_active & is_leaf（父子禁止重复计量，单元测试 +
+    管线守恒审计双重保证）；混合域按体积占比分域，各域独立保留
+    （Domain Volume = Block Volume × Fraction；Domain Tonnage =
+    Volume × Density）；UNASSIGNED/DOMAIN_CONFLICT 块 → NULL。
+  - 金属量：品位单位决定公式——percent → Tonnes×Grade/100；
+    g/t、ppm → Tonnes×Grade/1,000,000；Mo/Cu=percent、
+    Re/Au/Ag=g/t；品位取 3G-2 域级估值，非 OK → NULL（不预填 0）；
+    域级汇总采用吨位加权平均品位。
+  - 边界品位：SCOPE_BLOCK（块合成品位选整块）与 SCOPE_DOMAIN
+    （域品位选域吨位，支持单域统计）；多 cutoff 可配置（演示：
+    Mo/Cu 0.03–0.20%、Re/Au/Ag 0.5–5 g/t，均为测试参数）；输出矿石
+    吨位/吨位加权平均品位/金属量/块数/域吨位分布；每元素吨位-品位-
+    金属量曲线（3 行子图 PNG）；不自动假定经济边界品位，结果 note
+    明确“测试参数，不构成经济边界结论”。
+  - 资源分类：只记录证据（钻孔分布/样品密度/域连续性/变异函数与估值
+    参数/克里金方差/邻域统计/留孔 CV/地质可信度/密度质量），状态
+    PENDING_QP_REVIEW；确认接口要求类别显式给出 + 证据齐全 + 审核人，
+    非 QP 角色 → PENDING_QP_REVIEW；**不自动分类**；不计算储量、
+    不生成经济可采结论。
+  - 留孔 CV 复用 3F-2 `leave_one_hole_out`（fixed-variogram conditional
+    validation）；本阶段顺手修复 `_fold_metrics`：预测失败的样品显式
+    计 `n_failed` 且不污染折级指标（此前 NaN 传播使整折 RMSE=NaN，
+    域边缘邻域不足时触发——合成演示域 1/2 各 2 个失败预测）。
+  - 管线 `src/run_engine/phase3h_pipeline.py`：读 3G-2 四表 → 合成密度
+    样品（575 点，界面 z=-100-0.3x 两域，域均值 2.65/2.85 g/cm³ +
+    N(0,0.04)，非真实测定）→ 密度统计/赋值 → 吨位/金属量 → 边界品位
+    曲线 → 分类证据 → PyVista 渲染（块密度/吨位/品位/金属量）→
+    Parquet/JSON/PNG；配置 `config/algorithm_profiles/
+    resource_evaluation.yaml`（与管线内联字典一致，不引入 PyYAML）。
+  - 依赖：**零新增**；环境与 requirements-phase3f2-lock.txt 逐包一致。
+  - 输出：`data/processed/resource_evaluation/<run_id>/`（7 Parquet +
+    分类证据 JSON）与 `outputs/reports/resource_evaluation/<run_id>/`
+    （9 图 + 元数据 + manifest），`data/processed/density/<run_id>/`
+    （密度样品）；`data/`、`outputs/` 不入 Git；每次运行独立 run_id。
+- 后果：为后续吨位-品位曲线经济解读与资源分类人工流程提供完整输入；
+  本阶段无储量、无自动分类、无经济结论。
+
+**验证**：全量 323 项测试通过；演示运行 `H-20261214-173957-8c91f6`
+（6660 active leaf，体积守恒 conserved=true，5 元素吨位/品位/金属量，
+Mo 留孔 CV RMSE 0.067 / ME -0.004，分类状态 PENDING_QP_REVIEW）。
