@@ -15,7 +15,8 @@ from typing import Iterable, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from .schemas import (BlockDomainFraction, BlockModelMetadata, BlockRecord)
+from .schemas import (BlockDomainEstimate, BlockDomainFraction,
+                      BlockEstimate, BlockModelMetadata, BlockRecord)
 
 
 def blocks_to_frame(blocks: Sequence[BlockRecord]) -> pd.DataFrame:
@@ -67,19 +68,27 @@ def save_parquet(blocks: Sequence[BlockRecord],
     return {"blocks": p1, "fractions": p2, "metadata": p3}
 
 
-def blocks_to_vtu(blocks: Sequence[BlockRecord], path: str | Path) -> Path:
+def blocks_to_vtu(blocks: Sequence[BlockRecord], path: str | Path,
+                  extra_cell_arrays: Optional[dict[str, np.ndarray]] = None
+                  ) -> Path:
     """块体 → PyVista UnstructuredGrid VTU（六面体单元 + 单元数据）。
 
-    单元数据字段：block_id、level、i、j、k、volume、
-    center_domain_id、dominant_domain_id、domain_status、geometry_status。
+    单元数据字段：block_id、level、i、j、k、volume、is_leaf、is_active、
+    center_domain_id、dominant_domain_id、domain_status、geometry_status、
+    centroid；extra_cell_arrays 可附加估值字段（与块顺序对齐的数组）。
     禁止在渲染中修改原始块体坐标。
     """
     import pyvista as pv
     n = len(blocks)
+    if extra_cell_arrays:
+        for k, v in extra_cell_arrays.items():
+            if len(v) != n:
+                raise ValueError(f"单元数组 {k} 长度 {len(v)} ≠ 块数 {n}")
     pts = np.empty((n * 8, 3))
     cells = []
     ids, levels, ii, jj, kk = [], [], [], [], []
     vols, centers, doms, geos = [], [], [], []
+    leaves, actives = [], []
     for bi, b in enumerate(blocks):
         x0, y0, z0 = b.centroid_x - b.size_x / 2, b.centroid_y - b.size_y / 2, \
             b.centroid_z - b.size_z / 2
@@ -95,6 +104,8 @@ def blocks_to_vtu(blocks: Sequence[BlockRecord], path: str | Path) -> Path:
         centers.append((b.centroid_x, b.centroid_y, b.centroid_z))
         doms.append(b.dominant_domain_id)
         geos.append(b.geometry_status)
+        leaves.append(b.is_leaf)
+        actives.append(b.is_active)
     grid = pv.UnstructuredGrid(np.array(cells, dtype=np.int64).ravel(),
                                np.full(n, pv.CellType.HEXAHEDRON, dtype=np.uint8),
                                pts)
@@ -104,10 +115,37 @@ def blocks_to_vtu(blocks: Sequence[BlockRecord], path: str | Path) -> Path:
     grid.cell_data["j"] = np.array(jj)
     grid.cell_data["k"] = np.array(kk)
     grid.cell_data["volume"] = np.array(vols, dtype=float)
+    grid.cell_data["is_leaf"] = np.array(leaves, dtype=bool)
+    grid.cell_data["is_active"] = np.array(actives, dtype=bool)
     grid.cell_data["dominant_domain_id"] = np.array(doms)
     grid.cell_data["geometry_status"] = np.array(geos)
     grid.cell_data["centroid"] = np.array(centers, dtype=float)
+    for key, arr in (extra_cell_arrays or {}).items():
+        grid.cell_data[key] = np.asarray(arr)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     grid.save(str(path))
     return path
+
+
+def estimates_to_frame(estimates: Sequence[BlockEstimate]) -> pd.DataFrame:
+    return pd.DataFrame([e.to_dict() for e in estimates])
+
+
+def domain_estimates_to_frame(
+        recs: Sequence[BlockDomainEstimate]) -> pd.DataFrame:
+    return pd.DataFrame([r.to_dict() for r in recs])
+
+
+def save_block_kriging(estimates: Sequence[BlockEstimate],
+                       domain_estimates: Sequence[BlockDomainEstimate],
+                       out_dir: str | Path,
+                       ) -> dict[str, Path]:
+    """输出 block_estimates.parquet 与 block_domain_estimates.parquet。"""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    p1 = out / "block_estimates.parquet"
+    p2 = out / "block_domain_estimates.parquet"
+    estimates_to_frame(estimates).to_parquet(p1, index=False)
+    domain_estimates_to_frame(domain_estimates).to_parquet(p2, index=False)
+    return {"block_estimates": p1, "block_domain_estimates": p2}

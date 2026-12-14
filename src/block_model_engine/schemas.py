@@ -28,6 +28,17 @@ DOMAIN_CONFLICT = "DOMAIN_CONFLICT"
 GEO_FULL = "FULL"
 GEO_TRUNCATED = "TRUNCATED"
 
+# ---------------------------------------------------------------- 3G-2 估值状态
+EST_OK = "OK"
+EST_INSUFFICIENT = "INSUFFICIENT_NEIGHBORS"
+EST_SINGULAR = "SINGULAR"
+EST_FAILED = "FAILED"
+BLOCK_PARTIAL_DOMAINS = "PARTIAL_DOMAINS"    # 混合域块部分域估值成功
+BLOCK_NO_DOMAIN = "NO_VALID_DOMAIN"          # 无有效估值域
+BLOCK_UNASSIGNED = "UNASSIGNED_BLOCK"        # 块体全部未赋值
+BLOCK_NOT_ESTIMATED = "NOT_ESTIMATED"        # 非活跃块体（已细分父块），禁止估值
+COMPOSITE_DOMAIN = "COMPOSITE"               # 混合域合成结果标记
+
 
 @dataclass
 class BlockModelConfig:
@@ -139,6 +150,19 @@ class BlockRecord:
     dominant_domain_id: Optional[str]       # 体积占比最大域
     domain_status: str = DOMAIN_UNASSIGNED  # SINGLE_DOMAIN|MIXED_DOMAIN|UNASSIGNED|DOMAIN_CONFLICT
     geometry_status: str = GEO_FULL         # FULL | TRUNCATED
+    # --- 3G-2：末级块体标记（禁止父块与子块重复估值） ---
+    is_leaf: bool = True                    # 未细分父块与子块均为 leaf
+    is_active: bool = True                  # 已细分父块 → inactive；估值只处理 active leaf
+    # --- 3G-2：估值字段（未估值时保持 None，禁止预填 0） ---
+    analyte: Optional[str] = None
+    estimated_grade: Optional[float] = None
+    kriging_variance: Optional[float] = None
+    kriging_std: Optional[float] = None
+    neighbor_count: Optional[int] = None
+    distinct_hole_count: Optional[int] = None
+    estimation_status: Optional[str] = None
+    variogram_model_id: Optional[str] = None
+    estimation_domain_id: Optional[str] = None
     run_id: str = ""
     model_version: str = ""
 
@@ -191,7 +215,7 @@ class BlockModelMetadata:
 
 @dataclass
 class BlockKrigingInput:
-    """未来 Block Kriging 输入接口（本阶段仅定义，不执行估值）。
+    """未来 Block Kriging 输入接口（Phase 3G-1 定义，Phase 3G-2 实现）。
 
     下一阶段采用**离散化块体克里金**：必须计算点-块平均协方差与
     块-块平均协方差；把点位克里金结果简单平均后宣称为块体克里金
@@ -211,3 +235,70 @@ class BlockKrigingInput:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class BlockDomainEstimate:
+    """块体 × 估值域 × 元素的独立估值结果（保留各域独立结果，不合并）。"""
+    block_id: str
+    analyte: str
+    estimation_domain_id: str
+    domain_volume_fraction: float          # 该域在块内体积占比（用于合成）
+    discretization_resolution: int         # 每维离散点数（2/4/8/16 测试分辨率）
+    estimated_grade: Optional[float]
+    kriging_variance: Optional[float]
+    kriging_std: Optional[float]
+    neighbor_count: int
+    distinct_hole_count: int
+    estimation_status: str                 # OK|INSUFFICIENT_NEIGHBORS|SINGULAR|FAILED
+    variogram_model_id: Optional[str]
+    run_id: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class BlockEstimate:
+    """块体 × 元素的合成估值结果（混合域按有效体积分数合成）。"""
+    block_id: str
+    analyte: str
+    estimated_grade: Optional[float]
+    kriging_variance: Optional[float]
+    kriging_std: Optional[float]
+    neighbor_count: int                    # 各域邻域样品数之和
+    distinct_hole_count: int               # 各域钻孔并集数
+    estimation_status: str                 # OK|PARTIAL_DOMAINS|NO_VALID_DOMAIN|UNASSIGNED_BLOCK
+    variogram_model_id: Optional[str]      # 单域=域模型；合成=逗号分隔模型列表
+    estimation_domain_id: Optional[str]    # 单域=域 ID；合成=COMPOSITE
+    domain_fraction_used: Optional[float]  # 参与合成的有效占比合计（单域=域占比）
+    is_composite: bool = False
+    composition_note: str = ""
+    run_id: str = ""
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class BlockKrigingMetadata:
+    """块体克里金运行溯源。"""
+    run_id: str
+    phase: str = "3G-2"
+    block_model_id: str = ""
+    analytes: list[str] = field(default_factory=list)
+    domain_models: dict = field(default_factory=dict)      # 域 → 变异函数摘要
+    neighborhood_configs: dict = field(default_factory=dict)
+    discretization_resolutions: list[int] = field(default_factory=list)
+    n_blocks_total: int = 0
+    n_active_leaves: int = 0
+    status_counts: dict = field(default_factory=dict)
+    elapsed_sec: float = 0.0
+    notes: list[str] = field(default_factory=list)
+    extra: dict = field(default_factory=dict)
+
+    def save(self, path: str | Path) -> None:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2,
+                                default=str), encoding="utf-8")

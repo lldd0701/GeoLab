@@ -79,6 +79,66 @@ def add_blocks_to_plotter(plotter, mesh, blocks: Sequence[BlockRecord],
     return actors
 
 
+def render_scalar_scene(blocks: Sequence[BlockRecord], values: np.ndarray,
+                        out_png: Path, cmap: str = "viridis",
+                        clim: Optional[tuple] = None, title: str = "",
+                        window_size=(1400, 900),
+                        clip_plane: Optional[tuple] = None,
+                        clip_box: Optional[Sequence[float]] = None,
+                        nan_color: str = "#bbbbbb",
+                        nan_label: str = "未估值") -> Path:
+    """按连续标量（品位/克里金方差等）着色渲染块体场景。
+
+    values 与 blocks 顺序对齐；NaN/None 的块以 nan_color 单独渲染。
+    只读块记录，不修改原始块体坐标。
+    """
+    import pyvista as pv
+    vals = np.asarray(values, dtype=float)
+    if len(vals) != len(blocks):
+        raise ValueError("values 长度须与 blocks 一致")
+    blocks = list(blocks)
+    valid = np.isfinite(vals)
+    selected = list(blocks)
+    # 切片/局部放大（中心过滤，保留全部单元数据）
+    if clip_box is not None:
+        box = list(clip_box)
+        sel = np.array([box[0] <= b.centroid_x <= box[1]
+                        and box[2] <= b.centroid_y <= box[3]
+                        and box[4] <= b.centroid_z <= box[5]
+                        for b in selected])
+        valid &= sel
+    if clip_plane is not None:
+        origin, normal = clip_plane
+        o = np.asarray(origin, dtype=float)
+        n = np.asarray(normal, dtype=float)
+        n = n / np.linalg.norm(n)
+        sel = np.array([np.dot([b.centroid_x, b.centroid_y, b.centroid_z] - o,
+                               n) > 0 for b in selected])
+        valid &= sel
+    plotter = pv.Plotter(off_screen=True, window_size=window_size)
+    if valid.any():
+        mesh = build_block_mesh([b for b, v in zip(selected, valid) if v])
+        arr = vals[valid]
+        plotter.add_mesh(mesh, scalars=arr, cmap=cmap, clim=clim,
+                         opacity=0.9, show_edges=False,
+                         scalar_bar_args={"title": title or "value"})
+    if (~valid).any():
+        mesh_nan = build_block_mesh(
+            [b for b, v in zip(selected, valid) if not v])
+        plotter.add_mesh(mesh_nan, color=nan_color, opacity=0.55,
+                         label=nan_label)
+        plotter.add_legend()
+    if title:
+        plotter.add_text(title, font_size=12)
+    plotter.show_bounds(grid=True, xtitle="X (Easting)", ytitle="Y (Northing)",
+                        ztitle="Z (Elevation)")
+    out_png = Path(out_png)
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    plotter.show(screenshot=str(out_png))
+    plotter.close()
+    return out_png
+
+
 def render_block_scene(blocks: Sequence[BlockRecord], out_png: Path,
                        color_by: str = "dominant_domain_id",
                        window_size=(1400, 900),

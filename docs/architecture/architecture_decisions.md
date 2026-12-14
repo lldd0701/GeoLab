@@ -324,3 +324,69 @@ src/
   `G1-20261214-155825-141f16`（4000 父块，400 混合父块细分 3200 子块，
   子块验证通过，占比 2/4/8 收敛 0.25→0.125，7 张图）。
 
+
+## ADR-009：离散化块体普通克里金（采纳，2026-12-14，Phase 3G-2）
+
+**背景**：Phase 3G-1 已交付父块/子块几何与地质域体积占比。本阶段实现三维
+块体普通克里金：点-块与块-块平均协方差、Nugget 正确收敛、多域独立估值与
+混合域合成、多元素支持；不开发正式资源量分类。
+
+**决策**：
+
+- 模块：在 `src/block_model_engine/` 内扩展（不新建重复目录）——
+  `block_support.py`（块体离散化：单元中心 (i+0.5)/n，2/4/8/16 测试
+  分辨率，局部框架→世界坐标经正交变换）、`block_covariance.py`
+  （点-块平均半变差 γ̄(p,V) 与块内平均半变差 γ̄(V,V)；d≤1e-12 时 γ=0，
+  即 C(0)=sill；块内对角置零；纯块金模型解析纪律：C̄(V,V)=nugget/N、
+  γ̄(V,V)=nugget·(1−1/N)；成对计算按 chunk 分块向量化，不建 N×N×3
+  无界数组）、`block_kriging.py`（DomainBlockKrigingConfig、
+  BlockKrigingEngine：单一全量邻域索引 + 按域 cKDTree 域隔离；块 OK
+  系统 K·λ=k₀、k₀=[γ̄(pᵢ,V),1]；块方差 σ²=λ·k₀+μ−γ̄(V,V)；混合域按
+  有效体积分数合成 Σw·ẑ_d、合成方差 Σw²σ²_d 误差独立近似；只估值
+  active leaf，禁止父块与子块重复估值）、`block_validation.py`
+  （平面界面解析块平均 + Sutherland–Hodgman 精确占比 + 可分离正弦
+  合成场 + 数值参考 + RMSE/方差有效性/分辨率收敛/块尺寸效应指标）。
+- **先决审计修正**：3G-1 Block Schema 缺 is_leaf/is_active，已补并落地
+  `mark_leaf_activity`/`active_leaf_blocks`/`leaf_volume_audit`；3G-1
+  `subdivide_block` 质心在旋转网格下错误（世界坐标直接加局部偏移），
+  已改为经 `local_to_global` 正交变换。
+- **Nugget 纪律**：GSTools `variogram(0)=nugget`（非 0），与 3F-2 注释
+  假设相反；所有协方差路径对 d≤1e-12 显式置零。禁止把离散点矩阵对角项
+  重复计入连续块体协方差（单元测试 6 项纯块金解析断言精确通过）。
+- **网格旋转与轴对齐**：az=0 主轴指北（+Y）；az=90 为轴对齐（R=I）。
+  演示与合成场验证用 az=90（解析块平均成立）；旋转网格的子块质心修复
+  由 3G-1 旋转测试覆盖。
+- 求解：复用 Phase 3F-2 OK 求解纪律（γ(0)=0、条件数 >1e12 伪逆回退、
+  负方差容差、cond_err 可选测量误差）。块估值与同邻域 64 离散点点克里金
+  均值机器精度一致（共享 K 矩阵），块方差 < 点方差均值（支撑平滑正确）。
+- 输出字段：BlockRecord 新增 9 个估值字段（analyte/estimated_grade/
+  kriging_variance/kriging_std/neighbor_count/distinct_hole_count/
+  estimation_status/variogram_model_id/estimation_domain_id），默认
+  None 不预填 0；BlockDomainEstimate（块×域×元素独立）与 BlockEstimate
+  （块×元素合成）独立落盘；状态常量 EST_*/BLOCK_*/COMPOSITE_DOMAIN。
+- 输出：`data/processed/block_models/<run_id>/` 的 blocks /
+  block_domain_fractions / block_model_metadata / block_estimates /
+  block_domain_estimates Parquet + block_model_kriging.vtu（29 个单元
+  数据字段，含 5 元素 grade/var/std + is_leaf/is_active + est_code）；
+  `outputs/reports/block_model/<run_id>/` 12 张图（5 元素品位、方差、
+  未估值灰显、混合域、水平/垂直切片、界面放大、方向变差函数）+ 元数据
+  JSON + file_manifest。每次运行独立 run_id。
+- 验证（全部合成数据）：575 样品（5×5 孔 × 23 层）对 6660 active leaf ×
+  5 元素；Mo RMSE 0.071 / corr 0.961；离散分辨率 2→16 最大块品位差
+  2.0e-3→1.2e-4、平均方差 0.0819→0.0751 单调收敛；块尺寸效应（父块 vs
+  子块体积加权）corr 0.983；域隔离删样品不变性（单元测试）；各向异性
+  方向在协方差层确定性断言（估值层方向信号弱，报告注明）；体积守恒
+  conserved=true。var/MSE 因确定性平滑合成场与共享变差函数模型呈
+  元素相关偏差（Mo/Cu/Re/Au 偏保守、Ag 场幅 >> sill 而偏低），属
+  合成演示已知行为，报告注明。
+- 测试：新增 47 项（test_block_covariance 21 + test_block_kriging 26），
+  全量 298 项通过；pip check 通过。
+- 依赖：**零新增**第三方依赖；环境与 requirements-phase3f2-lock.txt
+  逐包一致（59 包；仅 pip 本体版本不同）。配置
+  `config/algorithm_profiles/block_kriging.yaml`（YAML 为参数规范文档，
+  管线用一致的内联字典，不引入 PyYAML）。
+- 本阶段不开发正式资源量分类；下一阶段（若开展）需按规范执行分类规则，
+  且块体克里金已预留 kriging_variance/estimation_status 等输入。
+
+**验证**：全量 298 项测试通过；演示运行 `G2-20261214-170320-5a69f8`；
+GitHub main 提交 `phase3g2: block kriging engine`（不打 Tag）。

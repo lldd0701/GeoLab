@@ -1,0 +1,62 @@
+# GeoLab — 块体克里金配置（Phase 3G-2）
+# 全部参数为合成演示默认值；真实项目参数不得硬编码，须按项目单独配置并记录来源。
+#
+# 纪律（与 Phase 3F-2 一致）：
+#   - 只对 active leaf 块体估值（is_active & is_leaf），禁止父块与子块重复估值；
+#   - 使用已审核的理论变异函数，禁止估值时自动重新拟合；
+#   - 离散化块体 OK：必须计算样品点-块平均协方差与块内平均协方差
+#     （γ̄(p,V) 与 γ̄(V,V)），禁止用点位克里金平均冒充块体克里金；
+#   - Nugget 处理：γ(0)=0 约定，块内平均半变差对角置零，
+#     块金效应按 nugget·(1−1/N) 收敛，禁止把离散点矩阵对角项重复计入；
+#   - 未估值属性保持 NULL，不预填 0；
+#   - 混合域块体：各域独立估值后按有效体积分数合成，保留各域独立结果；
+#   - 本阶段不开发正式资源量分类。
+
+default:
+  # 变差函数（合成演示；主轴 az=0 即北/世界 +Y，plunge=0 水平）
+  model_type: spherical
+  nugget: 0.015
+  sill: 0.165                       # var 0.15 + nugget 0.015
+  major_range: 280.0                # 主轴（az=0 → 世界 +Y / Northing）
+  semi_major_range: 160.0           # 次轴（水平垂直主轴）
+  minor_range: 80.0                 # 短轴（垂向）
+  major_azimuth_deg: 0.0
+  major_plunge_deg: 0.0
+  rotation_convention: azplunge_clockwise_from_north
+  variogram_model_id_prefix: G2-SPH-SYNTH
+  cond_err: 0.0                     # 本阶段无测量误差项
+  pseudo_inv_tol: 1.0e-10
+  cond_number_warn: 1.0e12
+  variance_neg_tol: 1.0e-9
+
+# 邻域搜索（复用 Phase 3F-2 Neighborhood Engine；域隔离按域建树）
+neighborhood:
+  major_range: 280.0
+  semi_major_range: 280.0
+  minor_range: 80.0
+  major_azimuth_deg: 0.0
+  major_plunge_deg: 0.0
+  min_points: 4
+  max_points: 16
+  max_samples_per_hole: 6
+  min_sectors: 4
+  max_per_sector: 6
+  search_radius_factor: 1.0
+
+# 块体离散（测试分辨率，不代表生产参数）
+discretization:
+  default_resolution: 4             # 4×4×4
+  convergence_resolutions: [2, 4, 8, 16]
+  convergence_n_blocks: 60          # 收敛性测试块数（按 block_id 稳定抽样）
+  cache: true
+
+# 混合域合成
+composition:
+  frac_tol: 1.0e-6
+  composite_domain_id: COMPOSITE
+
+# 演示规模约束（本机 i7-1165G7 / 16GB RAM / 无 GPU）
+runtime:
+  chunk_size: 50
+  progress_every: 1000
+  max_blocks_warn: 20000            # 超过此块数输出资源预警
