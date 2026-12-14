@@ -5,9 +5,10 @@
 以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
 为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
 
-> **状态**：Phase 3H 已完成——资源评价（密度赋值、吨位/品位/金属量、
-> 多边界品位分析与品位-吨位曲线、资源分类证据与人工确认接口）交付并通过验证。
-> Phase 1 至 Phase 3H 全部完成。本仓库不包含任何真实地质数据。
+> **状态**：Phase 4.1 已完成——浏览器地质建模工作台（Trame + PyVista），
+> 通过 Chrome / Edge 本地访问（仅 127.0.0.1:8765），一站式查看 Phase 3C–3H
+> 全部成果（三维地质模型 / 块体模型 / 资源评价 / 钻孔数据 / AI 工具注册表）。
+> Phase 1 至 Phase 4.1 全部完成。本仓库不包含任何真实地质数据。
 
 ## 开发历程
 
@@ -25,6 +26,7 @@
 | Phase 3G-1 | 块体模型几何与地质域编码（规则父块/子块/域编码/体积占比/Parquet+VTU/PyVista） | ✅ 完成 |
 | Phase 3G-2 | 三维块体普通克里金（点-块/块-块平均协方差、多域独立估值+混合域合成、5 元素、合成场验证） | ✅ 完成 |
 | Phase 3H | 资源评价（密度赋值、吨位/品位/金属量、边界品位与品位-吨位曲线、资源分类证据） | ✅ 完成 |
+| Phase 4.1 | 浏览器地质建模工作台（Trame + PyVista，本地 Web，3C–3H 成果整合与 AI 工具注册表） | ✅ 完成 |
 
 Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
 模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
@@ -124,6 +126,26 @@ g/t·ppm → /1e6；Mo/Cu=percent、Re/Au/Ag=g/t；品位非 OK → NULL 不预�
 54.8%/45.2%，混合块 1040 个；9 张图：块密度/吨位/品位/金属量 +
 5 元素品位-吨位曲线）。**本阶段不计算储量、不自动生成经济可采结论、
 不自动确定资源类别；全部演示基于合成数据，未经过真实矿区数据验证。**
+
+Phase 4.1 关键记录：全量 337 项自动化测试全部通过（Phase 3H 323 项 +
+本阶段 14 项 Web 集成测试）；新增 Trame 栈 24 个包（trame 3.13.2 /
+trame-pyvista 0.3.6 / trame-vuetify 3.3.0 / trame-vtk 2.11.17 /
+wslink 2.6.0 等，核心包 GemPy/GSTools/PyKrige/VTK 未升级，PyYAML 与
+more-itertools 为传递依赖、GeoLab 代码不用 PyYAML）；本地 Web 工作台
+6 页面（总览 / 三维地质模型 / 块体模型 / 资源评价 / 钻孔数据 / AI 工具
+注册表），浏览器客户端渲染（vtk.js）+ 服务端离屏快照兼容选项；Artifact
+Registry 自动登记 3C–3H 成果与 run_id（未生成如实显示，不造假数据）；
+AI 固定 8 工具接口（load_project / show_geological_model /
+show_block_model / query_block / query_drillhole / generate_section /
+run_grade_statistics / run_resource_report），只经 ToolRegistry 调用；
+仅监听 127.0.0.1:8765（不开放局域网/公网），一键启动
+`start_geolab.bat`；交互实测通过：单体块查询（4408 字符属性表）、
+Cu 着色切换、剖切、服务端快照、钻孔切换与化验曲线、工具调用；
+决策记录 ADR-011；启动说明 `docs/architecture/web_workbench.md`；
+依赖锁定 `requirements-phase4.1-lock.txt`（82 包）。
+已知上游问题记录在 ADR-011（trame-client 3.13.6 teardown 崩溃属
+issue #76、`POST /paraview/ 405` 良性探测、快速连续更新时序列化缓存
+时序竞态自愈）。**本工作台只读展示合成演示成果，不产生任何新资源量结论。**
 
 ## 特性
 
@@ -225,6 +247,10 @@ python src\run_engine\phase3g2_pipeline.py
 # 11. Phase 3H 演示管线（读 3G-2 输出 → 密度赋值 → 吨位/金属量 → 边界品位
 #     → 分类证据 → 三维展示；不计算储量、不自动分类）
 python src\run_engine\phase3h_pipeline.py
+
+# 12. Phase 4.1 Web 工作台（仅本机 127.0.0.1:8765；浏览器访问 3C–3H 全部成果）
+start_geolab.bat
+# 或手动: .\.venv\Scripts\python.exe -m src.web_app.main --host 127.0.0.1 --port 8765
 ```
 
 开发环境验证基准：Windows 11 x64 / Python 3.12.10 / pip 26.3.1；

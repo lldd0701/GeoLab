@@ -445,3 +445,72 @@ GitHub main 提交 `phase3g2: block kriging engine`（不打 Tag）。
 **验证**：全量 323 项测试通过；演示运行 `H-20261214-173957-8c91f6`
 （6660 active leaf，体积守恒 conserved=true，5 元素吨位/品位/金属量，
 Mo 留孔 CV RMSE 0.067 / ME -0.004，分类状态 PENDING_QP_REVIEW）。
+
+## ADR-011：浏览器地质建模工作台（采纳，2026-12-14，Phase 4.1）
+
+**背景**：Phase 3C–3H 已产出地质模型（GemPy）、钻孔数据、组合样、变异函数、
+克里金与块体模型、资源评价等全套成果（Parquet/VTU/VTI/PNG/JSON），但查看这些
+成果仍需逐条跑命令行脚本。需要一个把现有计算能力整合起来的本地 Web 工作台。
+
+**决策**：
+
+- **技术栈**：Trame 全家桶——`trame==3.13.2`、`trame-pyvista==0.3.6`、
+  `trame-vuetify==3.3.0`、`trame-vtk==2.11.17`、`trame-client==3.13.6`、
+  `trame-server==3.15.0`、`wslink==2.6.0`。选 3.13.x 而非 4.0.0（3.x API
+  更稳定、生态样例多）。**不升级** GemPy/GSTools/PyKrige/VTK 等核心包
+  （`pip freeze` 对照：核心包版本与 Phase 3F-2 锁文件逐包一致）。
+  PyVista 0.49.3 已将 trame 集成拆到独立包 trame-pyvista，不再内置于
+  pyvista.trame。新增 24 个包（含传递依赖）：其中 **PyYAML 6.0.4 与
+  more-itertools 11.2.1 为 trame 传递依赖，GeoLab 代码本身不使用 PyYAML**。
+- **部署边界**：只监听 `127.0.0.1:8765`（`--host 127.0.0.1`），不开放局域网/
+  公网；一键启动 `start_geolab.bat`（自动开浏览器）。
+- **渲染策略**：默认浏览器客户端渲染（PyVistaLocalView → vtk.js）；保留
+  “服务端渲染快照”按钮作为兼容选项（离屏 plotter.screenshot → PNG data URI）。
+  不开发 Vue/React 前端、不重写渲染引擎。
+- **数据接入**：Artifact Registry 惰性只读扫描（只登记元数据，不加载
+  Parquet 内容），自动识别 3C–3H 各阶段成果与 run_id；扫描不到的功能一律
+  显示“未生成”，不创建虚假数据。界面不硬编码路径/字段。
+- **AI 接口**：GeoLab Tool Registry 固定 8 个工具
+  （load_project / show_geological_model / show_block_model / query_block /
+  query_drillhole / generate_section / run_grade_statistics /
+  run_resource_report），AI/脚本只能经 `ToolRegistry.invoke()` 操作现有模块，
+  不直接修改底层文件与算法；唯一写入为 generate_section 的 PNG（工具定义内
+  输出，落 outputs/web_app/）。本阶段只做注册与接口调用测试，不开发复杂 Agent。
+- **页面结构**：VTabsWindow + VTabsWindowItem 单页挂载（Vuetify 3 无
+  `VTabItem`，trame 3.13 组件名为 `VTabsWindowItem`）；PyVistaLocalView 在
+  页面三维卡片（VCard）上下文内创建，借助 trame `connect_parent` 机制恰好
+  挂载一次（若先挂 layout.content 再 `children+=` 到卡片会双重挂载产生多个
+  画布）；三维画布容器固定 `calc(100vh - 150px)` + min-height，杜绝无约束
+  高度膨胀把内容挤出视口。
+- **trame 3.13 事件模型**（实测硬规则，后续开发必须遵守）：
+  - 按钮 → 服务端控制器：`click=("fn",)` 元组生成 `trigger('fn')`；控制器必须
+    用 `ctrl.trigger("fn")(func)` 注册（`ctrl.fn = func` 只建 Python 侧函数，
+    不进触发器表，客户端触发时报 “Trigger … seems to be missing”）。
+    `click="fn()"` 字符串会被当作客户端 JS 表达式（`fn is not a function`）。
+  - 值驱动动作（VSelect/VSwitch/VSlider/复选框）：Vuetify 3 **不发送 change
+    事件**（`change=` 生成 `@change` 无人触发），改用服务端 `@state.change(key)`
+    监听器，由 v-model 状态同步触发。
+  - 纯客户端表达式（切页、关对话框）直接传字符串：`click="active_view = 'block'"`
+    、`click="snapshot_open = false"`（JS 小写 false）。`html.Script` 会被 Vue
+    模板编译剥离，不能放运行时脚本；moustache `{{ a.b }}` 用普通字符串子节点
+    即可（`html.Template` 包裹会渲染成空 template）。
+  - 组件树必须用 `with` 块构建（元素构造时自动挂到最内层活动上下文）。
+- **三维视图推送门控**：三个页面的场景各自独立；`scene.on_change` 统一改为
+  按 `active_view` 门控转发（仅激活页推送），切页时对激活页做一次全量同步，
+  减少隐藏页面的无谓数组推送。
+
+**已知问题（本阶段接受）**：
+
+- trame-client 3.13.6 在页面关闭/重连路径存在崩溃缺陷（上游 Kitware/trame-client
+  **issue #76**，`n[i[e]] is not a function`），已修复于 4.1.x 但 3.13.x 未回填；
+  只影响页面关闭瞬间的日志，不影响正常使用。后续如需升级 trame 全栈 4.x 需
+  评估 3.13 API 兼容性。
+- `POST /paraview/ → 405` 为 trame-vtk 的 ParaViewWeb 客户端良性探测，无害。
+- 快速连续场景更新时，trame-vtk 序列化缓存被新 push 清空，客户端按旧 hash 取
+  数组会偶发 `KeyError` / “Error getting data array”；客户端自动重试恢复，
+  最终渲染正确。属 trame-vtk 缓存时序竞态，记录在案。
+
+**后果**：本地浏览器可一站式查看 3C–3H 全部成果（6 页面：总览/三维地质/
+块体/资源评价/钻孔/工具），保留现有本地计算引擎与命令行管线；新增依赖锁定
+文件 `requirements-phase4.1-lock.txt`（82 包全量锁定）与 14 项 Web 集成测试。
+

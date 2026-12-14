@@ -1,0 +1,88 @@
+"""应用状态：Python 侧 AppState 与 trame 响应式状态的桥接。
+
+trame 的 server.state 是浏览器可见的响应式状态；本模块定义其初始值
+与变更处理，所有重型对象（Plotter、DataFrame、Scene）留在 Python 侧
+AppState，绝不序列化到浏览器。
+"""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from web_app.project_service import ProjectService
+
+# 浏览器可见状态的初始值（全部为 JSON 可序列化的轻量值）
+DEFAULT_STATE = {
+    "active_view": "dashboard",
+    "app_theme": "dark",
+    "message": "",
+    # ---- 块体模型页 ----
+    "block_run_id": "",
+    "block_run_ids": [],
+    "block_color_by": "grade_Mo",
+    "block_domain_filter": ["1", "2"],
+    "block_domain_options": [],
+    "block_query_id": "",
+    "block_query_result": "{}",
+    "block_query_found": False,
+    "slice_enabled": False,
+    "slice_axis": "Z",
+    "slice_position": -250.0,
+    "slice_min": -500.0,
+    "slice_max": 0.0,
+    # ---- 三维地质模型页 ----
+    "geo_show_lithology": True,
+    "geo_show_drillholes": True,
+    "geo_show_domains": False,
+    "geo_slice_enabled": False,
+    "geo_slice_axis": "Z",
+    "geo_slice_position": -250.0,
+    # ---- 钻孔页 ----
+    "hole_options": [],
+    "hole_id": "",
+    "hole_info": "{}",
+    "hole_assay_image": "",
+    # ---- 资源评价页 ----
+    "resource_run_id": "",
+    "resource_run_ids": [],
+    "resource_summary_json": "[]",
+    "resource_totals_json": "{}",
+    "resource_cutoff_json": "[]",
+    "resource_curves": [],
+    "resource_version_compare_json": "[]",
+    "classification_json": "{}",
+    # ---- 快照（服务端渲染兼容选项）----
+    "snapshot_image": "",
+    "snapshot_note": "",
+    "snapshot_open": False,
+    # ---- Dashboard ----
+    "overview_json": "{}",
+    "recent_runs_json": "[]",
+    "registry_table_json": "[]",
+}
+
+
+@dataclass
+class AppState:
+    """Python 侧应用状态（持有重型对象，不进浏览器）。"""
+
+    root: Path
+    service: ProjectService
+    scenes: dict[str, Any] = field(default_factory=dict)  # name -> Scene 对象
+    tool_result: dict[str, Any] = field(default_factory=dict)
+    tools: Any = None  # ToolRegistry（由 main 注入）
+
+
+def png_data_uri(path: str | Path) -> str:
+    """本地 PNG → data URI（用于浏览器 img 标签，无需文件服务）。"""
+    p = Path(path)
+    if not p.exists():
+        return ""
+    try:
+        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        return f"data:image/png;base64,{b64}"
+    except Exception:
+        return ""
