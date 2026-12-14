@@ -147,6 +147,23 @@ Cu 着色切换、剖切、服务端快照、钻孔切换与化验曲线、工�
 issue #76、`POST /paraview/ 405` 良性探测、快速连续更新时序列化缓存
 时序竞态自愈）。**本工作台只读展示合成演示成果，不产生任何新资源量结论。**
 
+Phase 4.2 关键记录：全量 364 项自动化测试全部通过（Phase 4.1 337 项 +
+本阶段 27 项：接入引擎 16 + 模型更新服务 9 + Web 场景 2，另修复
+`new_run_id` 重复 id / 轨迹采样列错位 / SHA 登记时机 / 对比帧缺失等
+7 个实测 bug）；新增第三方依赖仅 watchdog 7.1.1（目录监控）；实时数据
+接入（浏览器 CSV 上传 + `data/incoming` Watchdog 监控，六类钻孔文件
+自动识别与字段映射，SHA-256 去重，状态机 DETECTED→VALIDATING→
+REVIEW_REQUIRED→APPROVED→COMPLETED，**审核通过才入库**，数据版本
+历史不覆盖，基线 BASELINE-FIXTURES）；自动处理链（识别 → 标准化 →
+QA/QC → 轨迹重建 → 新旧差异 → 导入报告）；三维钻孔实时刷新 + 数据
+版本切换 + 新旧位置对比；模型更新面板（轨迹/地质结构/矿化域/品位估值/
+块体模型五任务依赖链，单独触发或一键链式，历史版本保留 + 差异报告）；
+Dashboard 新增接入与模型更新统计；端到端演示"合成新孔 DH-003/DH-004 →
+QA/QC 拦截（跨孔重复 sample_id）→ 修正 → 审核 → 轨迹重建（4 孔 206 点）
+→ 三维显示 → 模型更新链 5 任务 SUCCESS"；决策记录 ADR-012；
+依赖锁定 `requirements-phase4.2-lock.txt`。**全部演示基于合成数据，
+未经过真实矿区数据验证。**
+
 ## 特性
 
 - 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
@@ -251,6 +268,12 @@ python src\run_engine\phase3h_pipeline.py
 # 12. Phase 4.1 Web 工作台（仅本机 127.0.0.1:8765；浏览器访问 3C–3H 全部成果）
 start_geolab.bat
 # 或手动: .\.venv\Scripts\python.exe -m src.web_app.main --host 127.0.0.1 --port 8765
+
+# 13. Phase 4.2 实时数据接入演示（合成新孔 DH-003/DH-004 → QA/QC → 审核 → 轨迹）
+python scripts\demo_phase42.py
+
+# 14. Phase 4.2 模型更新链（真实管线：轨迹 → 地质模型 → 域 → 估值 → 块体，逐任务 diff）
+python scripts\run_model_update_chain.py
 ```
 
 开发环境验证基准：Windows 11 x64 / Python 3.12.10 / pip 26.3.1；

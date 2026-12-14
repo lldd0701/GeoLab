@@ -62,6 +62,35 @@ DEFAULT_STATE = {
     "overview_json": "{}",
     "recent_runs_json": "[]",
     "registry_table_json": "[]",
+    "dash42": {},
+    # ---- Phase 4.2 数据接入页 ----
+    "ing_batches_json": "[]",
+    "ing_pending_count": 0,
+    "ing_incoming_dir": "",
+    "ing_incoming_count": 0,
+    "ing_monitor_available": False,
+    "ing_selected_batch": "",
+    "ing_detail_json": "{}",
+    "ing_report_md": "",
+    "ing_message": "",
+    "ing_versions_json": "[]",
+    "ing_current_version": "",
+    "ing_traj_runs_json": "[]",
+    "ing_n_traj_holes": 0,
+    # ---- Phase 4.2 模型更新页 ----
+    "mu_tasks_json": "[]",
+    "mu_runs_json": "[]",
+    "mu_running": 0,
+    "mu_selected_run": "",
+    "mu_detail_json": "{}",
+    "mu_log_tail": "",
+    "mu_diff_md": "",
+    "mu_message": "",
+    # ---- Phase 4.2 钻孔页：数据版本切换 / 新旧对比 ----
+    "drill_data_versions": [],
+    "drill_data_version": "",
+    "dh_compare_old": False,
+    "dh_version_note": "",
 }
 
 
@@ -74,6 +103,8 @@ class AppState:
     scenes: dict[str, Any] = field(default_factory=dict)  # name -> Scene 对象
     tool_result: dict[str, Any] = field(default_factory=dict)
     tools: Any = None  # ToolRegistry（由 main 注入）
+    ingestion: Any = None   # IngestionService（Phase 4.2，main 注入）
+    model_updates: Any = None  # ModelUpdateService（Phase 4.2，main 注入）
 
 
 def png_data_uri(path: str | Path) -> str:

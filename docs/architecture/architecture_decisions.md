@@ -514,3 +514,62 @@ Mo 留孔 CV RMSE 0.067 / ME -0.004，分类状态 PENDING_QP_REVIEW）。
 块体/资源评价/钻孔/工具），保留现有本地计算引擎与命令行管线；新增依赖锁定
 文件 `requirements-phase4.1-lock.txt`（82 包全量锁定）与 14 项 Web 集成测试。
 
+
+## ADR-012：实时钻孔数据接入与模型更新（采纳，2026-12-14，Phase 4.2）
+
+**背景**：Phase 4.1 工作台只能查看历史成果；新钻孔数据进入项目仍需手工跑
+导入脚本与各阶段管线。需要一条"新数据进入 → 识别/QA/QC → 人工审核 → 入库
+→ 三维刷新 → 模型更新"的受控链路。
+
+**决策**：
+
+- **接入双通道**：浏览器 CSV 上传（多文件）+ `data/incoming` 目录 Watchdog
+  监控（仅顶层 `*.csv`，防抖 1.5s）。六类文件（Collar/Survey/Lithology/
+  Assay/Structure/Density）按"精确标准列名 → 同义词表"两轮匹配自动识别字段，
+  复用 `data_engine` 六个 reader（均支持 `colmap`）。SHA-256 去重仅在批次进入
+  REVIEW_REQUIRED 时登记——FAILED 批次（从未入库）修正后允许重交。
+- **状态机**：DETECTED → VALIDATING → REVIEW_REQUIRED →（审核）APPROVED →
+  COMPLETED；FAILED / REJECTED 为终态。**审核通过才写入项目数据版本**
+  （`data/processed/drillholes/<batch_id>/`），基线为 `BASELINE-FIXTURES`
+  （tests/fixtures 四表），版本元数据记录 parent_version / reviewer /
+  review_note，历史版本不覆盖。
+- **处理链**：识别 → 字段标准化 → QA/QC（复用 `qaqc_engine.runner.run_qaqc`，
+  六类行合并检查）→ 轨迹重建（复用 Minimum Curvature，采样间隔可配）→ 新旧
+  差异比较 → 导入报告（Markdown）。合成演示中跨孔重复 sample_id 被 QA/QC 拦截
+  为 ERROR，验证了审核关卡有效性。
+- **三维实时刷新**：轨迹来自轨迹重建产物（`data/processed/trajectories/`），
+  新审核钻孔自动出现；数据版本切换用内存重建（`load_version_trajectories_frame`
+  ，不落盘）；新旧对比把**上一版本**轨迹灰色叠加（版本列表含基线，基线为最早
+  版本故切到基线时无更旧版本可对比）。
+- **模型更新面板**：五个任务按依赖链
+  trajectory → geological_model → domains → grade_estimation → block_model，
+  可单独触发或一键链式执行（单工作线程 FIFO）。任务懒导入真实管线
+  `run_engine/phase3{e,f2,g2,h}...` 的 `main()`；geological_model 运行前快照
+  `phase3c_demo` 到 `outputs/models/geological_versions/<MU id>/`；3F-2/3G-2/3H
+  管线自带 run_id 子目录天然保留历史；每次任务输出 task.log + diff_report.md。
+- **实时推送**：trame 官方 StateQueue 机制（工作线程每 3s 入队
+  ingestion/model_update 快照，事件循环 `create_state_queue_monitor_task` 应用
+  到 state；`on_server_ready` 处理器必须是 async 函数），Dashboard/接入/更新页
+  通过 `@state.change("live_ing"/"live_mu")` 实时刷新。
+- **不重复造轮子**：QA/QC、轨迹、GemPy、克里金、块体模型全部只调用既有引擎与
+  管线入口，不新增算法实现；新增第三方依赖仅 watchdog（目录监控）。
+
+**修复记录（本阶段实测定位）**：
+
+- `provenance.new_run_id` 秒级时间戳同微秒连调产生重复 id → 加进程内计数器
+  混入哈希种子（否则一键链 5 个任务同 run_id、只执行第一个）。
+- 轨迹重建 `float(p[3])`（折线点仅 x,y,z 三列）→ 用
+  `np.arange(md_first, md_last+1e-9, step)` + `traj.query_md` 采样；CSV 往返后
+  空字符串变 NaN → 字符串字段恢复 `""`。
+- SHA 登记时机错误导致 FAILED 批次重交被误判重复 → 仅 REVIEW_REQUIRED 登记。
+- Web 端 `click="if (...)"` 不是合法 JS 表达式（trame 用 `new Function`
+  编译）→ 删除隐藏 input + `$refs` 触发写法，改为直接可见的原生文件输入。
+- `DrillholeScene` 旧版对比帧从未赋值（`_old_frame` 恒为 None）→ reload 时按
+  版本列表加载上一版本帧；版本列表补入 BASELINE-FIXTURES。
+- `load_version_tables` 对 0 字节历史表文件抛 EmptyDataError → 按空表处理。
+
+**后果**：端到端演示"合成新孔 DH-003/DH-004 六类文件 → QA/QC 拦截 → 修正 →
+审核通过 → 轨迹重建（4 孔 206 点）→ 三维显示 → 模型更新链 5 任务 SUCCESS"
+完整跑通；新增 27 项测试（接入 16 + 模型更新服务 9 + Web 场景 2）；
+全量 364 项测试全绿；依赖锁定 `requirements-phase4.2-lock.txt`。
+

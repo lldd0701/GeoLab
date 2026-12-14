@@ -18,11 +18,21 @@ def sha256_file(path: str | Path) -> str:
     return h.hexdigest()
 
 
+_RUN_ID_COUNTER = 0  # 进程内单调递增，防止同一微秒内多次调用产生重复 id
+
+
 def new_run_id(prefix: str = "DH") -> str:
-    """生成一次处理流程的唯一 run_id。"""
+    """生成一次处理流程的唯一 run_id。
+
+    时间戳 + 时间 isoformat 哈希尾缀 + 进程内计数器：同一微秒内连续
+    调用（例如批量创建任务）也能保证唯一。
+    """
+    global _RUN_ID_COUNTER
     now = datetime.now(timezone.utc).astimezone()
     stamp = now.strftime("%Y%m%d-%H%M%S")
-    tail = hashlib.sha256(now.isoformat().encode()).hexdigest()[:6]
+    _RUN_ID_COUNTER += 1
+    seed = f"{now.isoformat()}#{_RUN_ID_COUNTER}"
+    tail = hashlib.sha256(seed.encode()).hexdigest()[:6]
     return f"{prefix}-{stamp}-{tail}"
 
 

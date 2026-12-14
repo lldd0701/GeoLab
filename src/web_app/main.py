@@ -1,9 +1,14 @@
-"""GeoLab Web 工作台入口（Phase 4.1）。
+"""GeoLab Web 工作台入口（Phase 4.1 + 4.2）。
 
 启动：
     E:\\GeoLab\\.venv\\Scripts\\python.exe -m src.web_app.main
 访问：
     http://127.0.0.1:8765   （仅监听本机回环地址）
+
+Phase 4.2 新增：
+- Data Ingestion 页（CSV 上传 / data/incoming 监控 / 审核入库）
+- Model Updates 页（五个模型更新任务 + 一键更新链 + 差异报告）
+- 钻孔三维视图按数据版本实时刷新、新旧位置对比
 """
 
 from __future__ import annotations
@@ -11,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +30,8 @@ pv.OFF_SCREEN = True
 
 from trame.app import get_server  # noqa: E402
 
+from web_app.ingestion_service import IngestionService  # noqa: E402
+from web_app.model_update_service import ModelUpdateService  # noqa: E402
 from web_app.project_service import ProjectService  # noqa: E402
 from web_app.state import DEFAULT_STATE, AppState  # noqa: E402
 from web_app.tool_registry import ToolRegistry  # noqa: E402
@@ -40,7 +49,52 @@ def _safe_scene(name: str, builder) -> object | None:
         return None
 
 
+def _wire_live_updates(server, app_state) -> None:
+    """后台实时状态推送（Phase 4.2）。
+
+    工作线程每 3s 把接入/模型更新快照放入线程安全队列；服务器事件循环
+    上的监控任务把快照应用到 trame state（官方 StateQueue 机制），
+    由各页面 @state.change("live_ing"/"live_mu") 实时刷新。
+    """
+    import queue as _queue
+    try:
+        from trame.app.asynchronous import (
+            StateQueue,
+            create_state_queue_monitor_task,
+        )
+    except Exception as exc:  # pragma: no cover
+        print(f"[web_app] 实时推送不可用: {exc}")
+        return
+
+    q = _queue.Queue(maxsize=40)
+    sq = StateQueue(q, auto_flush=True)
+    stop = threading.Event()
+
+    def _publisher():
+        while not stop.is_set():
+            stop.wait(3.0)
+            try:
+                sq.update({
+                    "live_ing": app_state.ingestion.snapshot(),
+                    "live_mu": app_state.model_updates.snapshot(),
+                    "live_tick": time.time(),
+                })
+            except Exception:  # noqa: BLE001 —— 队列满等瞬态问题直接跳过
+                pass
+
+    threading.Thread(target=_publisher, daemon=True,
+                     name="geolab-live-push").start()
+
+    @server.controller.add_task("on_server_ready")
+    async def _start_monitor(**_):
+        try:
+            create_state_queue_monitor_task(server, sq.queue, delay=2)
+        except Exception as exc:  # pragma: no cover
+            print(f"[web_app] 实时监控任务创建失败: {exc}")
+
+
 def build_app(root: str | Path | None = None, server=None,
+              enable_live: bool = True,
               ) -> tuple[object, AppState]:
     """构建应用（不启动监听）。返回 (server, app_state)。"""
     root = Path(root) if root else PROJECT_ROOT
@@ -53,7 +107,9 @@ def build_app(root: str | Path | None = None, server=None,
 
     service = ProjectService(root)
     app_state = AppState(root=root, service=service,
-                         tools=ToolRegistry())
+                         tools=ToolRegistry(),
+                         ingestion=IngestionService(root),
+                         model_updates=ModelUpdateService(root))
 
     # ---- 启动期静态数据（浏览器可见的轻量 JSON）----
     overview = service.project_overview()
@@ -68,7 +124,7 @@ def build_app(root: str | Path | None = None, server=None,
     state.block_run_id = block_runs[-1] if block_runs else ""
     state.resource_run_ids = service.resource_runs()
 
-    # ---- 三维场景（只读历史成果）----
+    # ---- 三维场景（只读历史成果；钻孔场景支持 4.2 实时刷新）----
     app_state.scenes["block"] = _safe_scene("block",
                                             lambda: BlockScene(service))
     app_state.scenes["geo"] = _safe_scene("geo", lambda: GeoScene(service))
@@ -131,6 +187,9 @@ def build_app(root: str | Path | None = None, server=None,
                 server, app_state,
                 view_factory(app_state.scenes.get("drillholes"),
                              "drillholes")),
+            "ingestion": lambda: views.ingestion.build(server, app_state),
+            "model_update": lambda: views.model_updates.build(server,
+                                                              app_state),
             "tools": lambda: views.tools.build(server, app_state),
         }
         pages: dict[str, list] = {}
@@ -166,6 +225,8 @@ def build_app(root: str | Path | None = None, server=None,
         return pages
 
     build_shell(server, content_builder)
+    if enable_live:
+        _wire_live_updates(server, app_state)
     return server, app_state
 
 

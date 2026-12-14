@@ -261,6 +261,86 @@ def test_start_bat_exists_and_binds_localhost():
     assert "8765" in text
 
 
+# ------------------------------------------- Phase 4.2：钻孔场景版本与对比
+def _make_versioned_drillhole_tree(root: Path) -> str:
+    """构造带一个已入库数据版本的目录树（fixtures 为基线）。"""
+    import json
+    import shutil
+
+    fix = ROOT / "tests" / "fixtures"
+    (root / "tests" / "fixtures").mkdir(parents=True)
+    for f in ("collar_good.csv", "survey_good.csv", "lithology_good.csv",
+              "assay_multielement.csv"):
+        shutil.copy(fix / f, root / "tests" / "fixtures" / f)
+
+    version = "ING-TEST-0001"
+    vdir = root / "data" / "processed" / "drillholes" / version
+    vdir.mkdir(parents=True)
+    shutil.copy(fix / "collar_good.csv", vdir / "collar.csv")
+    shutil.copy(fix / "survey_good.csv", vdir / "survey.csv")
+    # 其余表不创建（load_version_tables 对缺失文件按空表处理）
+
+    reg_dir = root / "data" / "processed" / "ingestion"
+    reg_dir.mkdir(parents=True)
+    (reg_dir / "ingestion_state.json").write_text(json.dumps({
+        "batches": [], "seen_sha256": {},
+        "versions": [{"run_id": version,
+                      "created_at": "2026-12-14T00:00:00+08:00"}],
+    }), encoding="utf-8")
+
+    # 最新轨迹产物（DrillholeScene.available() 依赖）
+    traj_dir = root / "data" / "processed" / "trajectories" / "TRA-TEST-0001"
+    traj_dir.mkdir(parents=True)
+    pd.DataFrame({
+        "hole_id": ["DH-001", "DH-001"],
+        "md": [0.0, 100.0],
+        "x": [5000.0, 5000.0],
+        "y": [5000.0, 5000.0],
+        "z": [1000.0, 900.0],
+        "algorithm": ["minimum_curvature"] * 2,
+    }).to_parquet(traj_dir / "trajectories.parquet", index=False)
+    return version
+
+
+def test_drillhole_scene_versions_include_baseline_and_compare(tmp_path):
+    """数据版本列表包含基线；切换最新版本后旧版对比帧可用。"""
+    import pyvista as pv
+    pv.OFF_SCREEN = True
+    from web_app.visualization_service import DrillholeScene
+
+    version = _make_versioned_drillhole_tree(tmp_path)
+    scene = DrillholeScene(ProjectService(tmp_path))
+    info = scene.info()
+    assert info["data_versions"] == ["BASELINE-FIXTURES", version]
+    assert info["has_old_version"] is True
+
+    scene.reload(version)
+    assert scene._version == version
+    assert scene._old_frame is not None
+    old_holes = set(scene._old_frame["hole_id"].unique())
+    new_holes = set(scene._traj_frame["hole_id"].unique())
+    assert old_holes == {"DH-001", "DH-002"}
+    assert new_holes >= old_holes
+
+    scene.set_compare(True)
+    assert scene._compare_old is True
+    assert "trajectories_old" in scene.plotter.actors
+
+
+def test_drillhole_scene_reload_baseline_has_no_older_frame(tmp_path):
+    """切换到基线版本时无旧版对比帧（基线是最早版本）。"""
+    import pyvista as pv
+    pv.OFF_SCREEN = True
+    from web_app.visualization_service import DrillholeScene
+
+    _make_versioned_drillhole_tree(tmp_path)
+    scene = DrillholeScene(ProjectService(tmp_path))
+    scene.reload("BASELINE-FIXTURES")
+    assert scene._version == "BASELINE-FIXTURES"
+    assert scene._old_frame is None
+    assert set(scene._traj_frame["hole_id"].unique()) == {"DH-001", "DH-002"}
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
 

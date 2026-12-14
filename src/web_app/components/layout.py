@@ -21,6 +21,9 @@ MENU_ITEMS = [
     ("block", "mdi-grid", "Block Model", "块体网格/品位/查询"),
     ("resource", "mdi-chart-box", "Resource Evaluation", "吨位/品位/边界品位"),
     ("drillholes", "mdi-database", "Drillhole Data", "钻孔/化验/QA/QC"),
+    ("ingestion", "mdi-cloud-upload", "Data Ingestion",
+     "CSV 上传/监控/审核"),
+    ("model_update", "mdi-sync", "Model Updates", "模型更新/版本/差异"),
     ("tools", "mdi-robot-outline", "AI 工具注册表", "8 个固定工具接口"),
 ]
 

@@ -1,4 +1,10 @@
-"""views：Drillhole Data —— 钻孔列表 / 轨迹 / 化验曲线 / QA/QC 状态。"""
+"""views：Drillhole Data —— 钻孔列表 / 轨迹 / 化验曲线 / QA/QC 状态。
+
+Phase 4.2：
+- 轨迹来自数据版本（新审核通过的钻孔自动出现在三维视图）；
+- 数据版本切换与新旧钻孔空间位置对比；
+- 化验曲线按空间样品表刷新（无组合样的新钻孔如实提示）。
+"""
 
 from __future__ import annotations
 
@@ -7,7 +13,7 @@ import html as html_mod
 from trame.widgets.html import Div
 from trame.widgets import vuetify3 as v3
 
-from web_app.components.plots import not_generated_note, records_table
+from web_app.components.plots import not_generated_note
 
 
 def build(server, app_state, vtk_factory=None) -> list:
@@ -32,8 +38,20 @@ def build(server, app_state, vtk_factory=None) -> list:
                 if not info["available"]:
                     with v3.VCardText():
                         not_generated_note(
-                            "空间样品未生成（data/processed/spatial_samples "
-                            "为空）。")
+                            "钻孔轨迹与空间样品均未生成。")
+            with v3.VCard(classes="pa-2", variant="outlined") as version:
+                v3.VCardTitle(children=["数据版本"],
+                              classes="text-subtitle-1")
+                v3.VSelect(v_model=("drill_data_version",),
+                           items=("drill_data_versions",),
+                           label="版本 run_id", density="compact",
+                           hide_details=True)
+                v3.VCheckbox(v_model=("dh_compare_old",),
+                             label="新旧钻孔空间位置对比（旧版灰色）",
+                             density="compact", hide_details=True,
+                             disabled=("!drill_has_old",))
+                v3.VCardText(v_html=("dh_version_note",),
+                             classes="text-caption", style="color:#9aa0a6;")
             with v3.VCard(classes="pa-2", variant="outlined") as info_card:
                 v3.VCardTitle(children=["钻孔信息"],
                               classes="text-subtitle-1")
@@ -90,6 +108,13 @@ def build(server, app_state, vtk_factory=None) -> list:
             if scene:
                 scene.highlight_hole(hole)
             _assay_curve(hole)
+        elif res["status"] == "not_generated":
+            state.hole_info_html = (
+                f"<span style='color:#e8b339;'>钻孔 {html_mod.escape(hole)} "
+                "已有轨迹，但空间样品未生成（未做组合样），无化验曲线。</span>")
+            state.hole_assay_image = ""
+            if scene:
+                scene.highlight_hole(hole)
         else:
             state.hole_info_html = (
                 f"<span style='color:#e8b339;'>"
@@ -128,12 +153,32 @@ def build(server, app_state, vtk_factory=None) -> list:
         plt.close(fig)
         state.hole_assay_image = png_data_uri(out)
 
+    def _version_changed(**_):
+        """数据版本切换 → 轨迹按所选版本重建显示。"""
+        version = str(state.drill_data_version or "")
+        if scene:
+            scene.reload(version if version else "")
+            info2 = scene.info()
+            state.hole_options = info2["holes"]
+            state.drill_has_old = bool(info2.get("has_old_version"))
+            state.dh_version_note = (
+                f"显示版本：{version or '最新'}"
+                f"（{len(info2.get('data_versions', []))} 个数据版本）")
+            if state.hole_id not in info2["holes"]:
+                state.hole_id = info2["holes"][0] if info2["holes"] else ""
+
+    def _compare_changed(**_):
+        if scene:
+            scene.set_compare(bool(state.dh_compare_old))
+
     def _reset(**_):
         if scene and scene.available():
             scene.reset_camera()
     ctrl.trigger("reset_drill_camera")(_reset)
 
     state.change("hole_id")(_hole_changed)
+    state.change("drill_data_version")(_version_changed)
+    state.change("dh_compare_old")(_compare_changed)
 
     # QA/QC 摘要（静态，来自 3D 阶段成果）
     qc = service.qaqc_summary() or {}
@@ -141,8 +186,12 @@ def build(server, app_state, vtk_factory=None) -> list:
     state.qaqc_html = html_mod.escape(str(summary)[:2000])
     if info["available"]:
         state.hole_options = info["holes"]
+        state.drill_data_versions = info["data_versions"]
+        state.drill_data_version = info["current_version"]
+        state.drill_has_old = info.get("has_old_version", False)
+        state.dh_version_note = (
+            f"当前版本：{info['current_version'] or 'BASELINE-FIXTURES'}；"
+            f"共 {len(info['data_versions'])} 个数据版本")
         if not state.hole_id and info["holes"]:
             state.hole_id = info["holes"][0]  # watcher 触发 _hole_changed
     return widgets
-
-

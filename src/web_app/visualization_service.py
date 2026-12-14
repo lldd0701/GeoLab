@@ -231,6 +231,7 @@ class GeoScene:
         self.on_change: Callable[[], None] = lambda: None
         self.grid: pv.DataSet | None = None
         self.holes_frame = service.spatial_samples_frame()
+        self._traj_frame = self._latest_trajectories()
         self._lith_actor = "lithology"
         self._hole_actor = "drillholes"
         self._slice_actor = "geo_slice"
@@ -243,22 +244,41 @@ class GeoScene:
                 self.grid = None
         self._rebuild()
 
+    def _latest_trajectories(self):
+        try:
+            from ingestion_engine.trajectories import \
+                latest_trajectories_frame
+            return latest_trajectories_frame(self.service.root)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def reload(self) -> None:
+        """新数据接入后刷新钻孔轨迹图层。"""
+        self._traj_frame = self._latest_trajectories()
+        self._rebuild()
+        self.on_change()
+
     def available(self) -> bool:
         return self.grid is not None
 
     def info(self) -> dict[str, Any]:
+        traj_holes = set()
+        if self._traj_frame is not None and len(self._traj_frame):
+            traj_holes = set(self._traj_frame["hole_id"].astype(str))
         return {
             "available": self.available(),
             "model_path": str(self.service.geological_model_path()
                               or "未生成"),
             "grid_path": str(self.service.geological_grid_path() or "未生成"),
-            "n_holes": (int(self.holes_frame["hole_id"].nunique())
-                        if self.holes_frame is not None else 0),
+            "n_holes": int(len(traj_holes)
+                           if traj_holes
+                           else (self.holes_frame["hole_id"].nunique()
+                                 if self.holes_frame is not None else 0)),
             "bounds": [float(x) for x in self.grid.bounds] if self.grid
             else None,
             "layers": {
                 "lithology": self.available(),
-                "drillholes": self.holes_frame is not None,
+                "drillholes": bool(traj_holes) or self.holes_frame is not None,
                 "domains": False,  # 无独立矿化域网格成果，如实标注未生成
             },
         }
@@ -274,14 +294,18 @@ class GeoScene:
                                   scalars="lith_id", cmap="viridis",
                                   show_edges=False, annotations=ann,
                                   scalar_bar_args={"title": "lith_id"})
-        if self.holes_frame is not None:
-            self._add_drillholes()
+        if self._traj_frame is not None and len(self._traj_frame):
+            self._add_drillholes(self._traj_frame)
+        elif self.holes_frame is not None:
+            self._add_drillholes(self.holes_frame)
         self._apply_slice()
 
-    def _add_drillholes(self) -> None:
+    def _add_drillholes(self, frame) -> None:
         segs = []
-        for hole, sub in self.holes_frame.groupby("hole_id"):
-            pts = sub.sort_values("z")[["x", "y", "z"]].to_numpy()
+        for hole, sub in frame.groupby("hole_id"):
+            pts = sub.sort_values("md")[["x", "y", "z"]].to_numpy() \
+                if "md" in frame.columns \
+                else sub.sort_values("z")[["x", "y", "z"]].to_numpy()
             if len(pts) < 2:
                 continue
             segs.append(np.stack([pts[:-1], pts[1:]], axis=1))
@@ -336,7 +360,14 @@ class GeoScene:
 
 
 class DrillholeScene:
-    """钻孔数据场景：轨迹 + 组合样点位（按 Mo 品位着色）+ 单孔高亮。"""
+    """钻孔数据场景：轨迹（数据版本驱动，实时刷新）+ 组合样点位 + 单孔高亮。
+
+    Phase 4.2：
+    - 轨迹折线来自 data/processed/trajectories/（轨迹重建任务产物），
+      新审核通过的钻孔轨迹自动出现在三维视图；
+    - 支持数据版本切换（内存重建对应版本轨迹）与新旧空间位置对比
+      （旧版本轨迹灰色显示）。
+    """
 
     def __init__(self, service: ProjectService):
         self.service = service
@@ -346,51 +377,143 @@ class DrillholeScene:
         self._traj_actor = "trajectories"
         self._point_actor = "samples"
         self._hi_actor = "hole_highlight"
+        self._old_actor = "trajectories_old"
+        self._compare_old = False
+        self._version: str = ""
+        self._old_frame = None
+        self._traj_cache: dict[str, Any] = {}
+        self._traj_frame = self._latest_trajectories()
         self._rebuild()
 
+    # ------------------------------------------------------------ 数据
+    def _latest_trajectories(self):
+        try:
+            from ingestion_engine.trajectories import \
+                latest_trajectories_frame
+            return latest_trajectories_frame(self.service.root)
+        except Exception:  # noqa: BLE001 —— 轨迹产物缺失时降级
+            return None
+
     def available(self) -> bool:
-        return self.frame is not None and len(self.frame) > 0
+        return (self.frame is not None and len(self.frame) > 0) or \
+            (self._traj_frame is not None and len(self._traj_frame) > 0)
+
+    def _versions(self) -> list[str]:
+        """数据版本列表：真实版本 + 基线（fixtures），时间升序。"""
+        try:
+            from ingestion_engine.registry import IngestionRegistry
+            reg = IngestionRegistry(self.service.root)
+            versions = [v["run_id"] for v in reg.versions()]
+        except Exception:  # noqa: BLE001
+            versions = []
+        if versions and "BASELINE-FIXTURES" not in versions:
+            versions.insert(0, "BASELINE-FIXTURES")
+        return versions
 
     def info(self) -> dict[str, Any]:
         if not self.available():
-            return {"available": False, "note": "空间样品未生成"}
+            return {"available": False, "note": "钻孔轨迹与空间样品均未生成"}
+        holes = set()
+        if self.frame is not None:
+            holes |= set(self.frame["hole_id"].unique())
+        if self._traj_frame is not None:
+            holes |= set(self._traj_frame["hole_id"].unique())
+        versions = self._versions()
+        current = versions[-1] if versions else ""
         return {
             "available": True,
-            "n_holes": int(self.frame["hole_id"].nunique()),
-            "n_samples": int(len(self.frame)),
-            "holes": sorted(self.frame["hole_id"].unique().tolist()),
+            "n_holes": int(len(holes)),
+            "n_samples": int(len(self.frame)) if self.frame is not None else 0,
+            "holes": sorted(holes),
+            "data_versions": versions,
+            "current_version": current,
+            "has_old_version": len(versions) > 1,
         }
 
-    def _rebuild(self) -> None:
-        for name in (self._traj_actor, self._point_actor, self._hi_actor):
-            self.plotter.remove_actor(name)
-        if not self.available():
+    def reload(self, version: str = "") -> None:
+        """数据版本切换 / 新数据刷新（保留点位，轨迹按版本重建）。
+
+        同时加载选定版本的上一版本轨迹作为“旧版对比”帧。
+        """
+        self._traj_frame = self._latest_trajectories()
+        versions = self._versions()
+        self._version = version or (versions[-1] if versions else "")
+        for ver in versions:
+            if ver not in self._traj_cache:
+                try:
+                    from ingestion_engine.trajectories import \
+                        load_version_trajectories_frame
+                    self._traj_cache[ver] = load_version_trajectories_frame(
+                        self.service.root, ver)
+                except Exception:  # noqa: BLE001
+                    self._traj_cache[ver] = None
+        if self._version and self._traj_cache.get(self._version) is not None:
+            self._traj_frame = self._traj_cache[self._version]
+        # 旧版对比帧：版本列表中的上一版本
+        self._old_frame = None
+        if self._version in versions:
+            idx = versions.index(self._version)
+            if idx > 0:
+                self._old_frame = self._traj_cache.get(versions[idx - 1])
+        self._rebuild()
+        self.on_change()
+
+    def set_compare(self, enabled: bool) -> None:
+        """新旧钻孔空间位置对比：旧版本轨迹灰色叠加。"""
+        self._compare_old = bool(enabled)
+        if self._compare_old and self._old_frame is None:
+            self.reload(self._version or "")
             return
+        self._rebuild()
+        self.on_change()
+
+    # ------------------------------------------------------------ 渲染
+    def _rebuild(self) -> None:
+        for name in (self._traj_actor, self._point_actor, self._hi_actor,
+                     self._old_actor):
+            self.plotter.remove_actor(name)
+        if self._traj_frame is not None and len(self._traj_frame):
+            self._add_polylines(self._traj_frame, self._traj_actor,
+                                color="#8a8f98", width=2)
+        if self.frame is not None:
+            mo = self.frame[self.frame["analyte"] == "Mo"]
+            if len(mo):
+                pts = mo[["x", "y", "z"]].to_numpy(dtype=float)
+                g = mo["grade"].to_numpy(dtype=float)
+                self.plotter.add_mesh(pts, name=self._point_actor,
+                                      scalars=g, cmap="plasma",
+                                      point_size=18,
+                                      render_points_as_spheres=True,
+                                      scalar_bar_args={"title": "Mo grade"})
+        if self._compare_old and self._old_frame is not None \
+                and len(self._old_frame):
+            self._add_polylines(self._old_frame, self._old_actor,
+                                color="#55595f", width=3)
+
+    def _add_polylines(self, frame, actor_name: str, color: str,
+                       width: int) -> None:
         segs = []
-        for hole, sub in self.frame.groupby("hole_id"):
-            pts = sub.sort_values("z")[["x", "y", "z"]].to_numpy()
+        for _hole, sub in frame.groupby("hole_id"):
+            pts = sub.sort_values("md")[["x", "y", "z"]].to_numpy()
             if len(pts) < 2:
                 continue
             segs.append(np.stack([pts[:-1], pts[1:]], axis=1))
         if segs:
             pts2d = np.concatenate(segs, axis=0).reshape(-1, 3)
             lines = pv.lines_from_points(pts2d)
-            self.plotter.add_mesh(lines, name=self._traj_actor,
-                                  color="#8a8f98", line_width=2)
-        mo = self.frame[self.frame["analyte"] == "Mo"]
-        if len(mo):
-            pts = mo[["x", "y", "z"]].to_numpy(dtype=float)
-            g = mo["grade"].to_numpy(dtype=float)
-            self.plotter.add_mesh(pts, name=self._point_actor,
-                                  scalars=g, cmap="plasma",
-                                  point_size=18, render_points_as_spheres=True,
-                                  scalar_bar_args={"title": "Mo grade"})
+            self.plotter.add_mesh(lines, name=actor_name, color=color,
+                                  line_width=width)
 
     def highlight_hole(self, hole_id: str) -> bool:
         self.plotter.remove_actor(self._hi_actor)
-        if not self.available() or hole_id not in set(self.frame["hole_id"]):
+        if not self.available() or hole_id not in {
+                str(h) for h in self.info()["holes"]}:
             return False
-        sub = self.frame[self.frame["hole_id"] == hole_id].sort_values("z")
+        frame = self._traj_frame
+        if frame is None or len(frame) == 0:
+            return False
+        sub = frame[frame["hole_id"].astype(str) == str(hole_id)]
+        sub = sub.sort_values("md")
         pts = sub[["x", "y", "z"]].to_numpy(dtype=float)
         if len(pts) >= 2:
             segs = np.stack([pts[:-1], pts[1:]], axis=1).reshape(-1, 3)
