@@ -573,3 +573,76 @@ Mo 留孔 CV RMSE 0.067 / ME -0.004，分类状态 PENDING_QP_REVIEW）。
 完整跑通；新增 27 项测试（接入 16 + 模型更新服务 9 + Web 场景 2）；
 全量 364 项测试全绿；依赖锁定 `requirements-phase4.2-lock.txt`。
 
+## ADR-013：AI 地质建模助手（采纳，2026-12-15，Phase 4.3）
+
+**背景**：Phase 4.1/4.2 已把全部计算能力整合进本地 Web 工作台，并预留了
+8 个只读工具接口。需要一条"自然语言 → 注册工具调用 → 三维/表格结果回显"
+的对话通道，让用户不改代码即可操作已有地质建模、钻孔管理、块体估值与资源
+评价能力，同时保证 AI 不直接触碰底层文件与算法。
+
+**决策**：
+
+- **统一 Model Provider Adapter**：`OpenAICompatProvider` 用 requests 直连
+  `{base}/chat/completions`（tools / tool_choice=auto / temperature 0.2），
+  任何 OpenAI 兼容服务只需配 Provider / Base URL / API Key / Model。
+  `PROVIDER_PRESETS` 预置 openai、kimi（api.moonshot.cn）、deepseek
+  （api.deepseek.com）、glm（open.bigmodel.cn）、doubao
+  （ark.cn-beijing.volces.com）与 mock 六组；`MockProvider` 供离线演示与
+  测试，按用户文本关键词路由到**真实注册工具**、脚本化回复，不冒充真实 LLM。
+  **零新增第三方依赖**：HTTP 用既有 requests，`.env` 用内置极简解析
+  （环境无 python-dotenv）。
+- **API Key 纪律**：读取优先级 环境变量 `GEOLAB_AI_*` > 根目录 `.env` >
+  `config/ai_provider.env`；`.env` 在 .gitignore 中，示例模板
+  `config/ai_provider.env.example` 不含任何密钥；前端只显示 provider / model /
+  configured / key_source（有无配置），安全摘要函数永不返回密钥本身。
+- **工具纪律**：Tool Registry 从 8 扩到 16（新增 ingest_drillhole_data /
+  run_qaqc / compare_model_versions / rebuild_drillhole_trajectory /
+  run_model_update / query_run_status / filter_blocks /
+  export_analysis_report），全部复用既有 Data Engine / QAQC / 模型更新 /
+  块体/资源引擎，不新增算法。`ToolSpec` 增加 `requires_confirmation` /
+  `long_running` 标志；`CONFIRM_TOOLS = {ingest_drillhole_data,
+  rebuild_drillhole_trajectory, run_model_update}`——导入、轨迹重建、模型重算
+  必须先经用户确认；`LONG_RUNNING_TOOLS = {run_model_update}`——异步提交返回
+  task_run_id；ModelUpdateService 新增 CANCELLED 状态与 cancel()（排队可取消，
+  运行中拒绝）。每个工具固定参数 Schema + 类型校验，未知参数拒绝；AI 只通过
+  `ToolRegistry.invoke` 调用，不生成、不执行任何 Python/PowerShell/系统命令。
+- **对话循环与线程模型**：AssistantService 在后台 daemon 线程执行对话循环
+  （`geolab-ai-chat` / `geolab-ai-confirm`），trame 3.13 的 trigger handler 在
+  事件循环内同步执行，长耗时 Provider 调用不得直接放 trigger；结果经
+  StateQueue + `create_state_queue_monitor_task`（delay 0.25s）推回 state
+  （与 Phase 4.2 的 live 快照队列并存，双队列）。每次执行持久化
+  `outputs/reports/ai/tool_calls.json`（参数、输入版本、run_id、输出）与对话
+  记录 `conversations/ai_*.json`；AI 不得绕过 QA/QC 与现有数据管理流程。
+- **数据源修正**：真实 3G-2 数据的品位/体积/域/块号等 28 个数组在 **VTU 单元
+  数组**（grade_Mo / krig_var_* / volume / dominant_domain_id / block_id /
+  centroid / is_active / is_leaf），而 blocks_frame（Parquet）是长表
+  （analyte / estimated_grade，无 grade_Mo 列）。因此 AI 场景与 filter/compare/
+  export 工具统一 **VTU 优先、blocks_frame 回退**；钻孔轨迹在 ProjectService
+  无 drillholes_frame 时回退 spatial_samples_frame。
+- **UI 动作按钮**：工具结果生成动作（定位钻孔/打开块体视图/刷新任务进度），
+  助手小结按"继承上一条工具消息动作"规则保留按钮（否则小结会把按钮状态清空）；
+  确认/取消按钮的 v_show 挂在 VBtn 上（挂在 Div 上不生效）。
+
+**修复记录（本阶段实测定位）**：
+
+- MockProvider 路由 `all()` 匹配过严 + `_pending` 队列导致空参工具被调用两次
+  → `any()` 匹配 + 工具结果只统计"最后一条用户消息之后"的 tool 消息。
+- tools.py 三个 handler 误引用 `state.assistant` 拿场景（实际在
+  `state.ai_scene`）→ 改引用；`_compare`/`_filter` 把 dict 字符串化 → 取
+  `res["png"]`；`highlight_blocks(ids, element)` 位置参数错位 → 关键字调用。
+- **trame/Vue 前端编译崩溃**：`label=("中文…",)` 元组+中文字面量被当作 JS
+  状态绑定表达式（new Function 编译）报 `SyntaxError: Invalid or unexpected
+  token` 导致整页白屏；moustache 字符串子节点同样触发。修复：字面文本一律用
+  普通字符串或 list children，moustache 改为 `text=("state_key",)` 属性绑定
+  （用 scratch 最小应用 8766 端口隔离定位，调试文件已移除）。
+- 助手小结覆盖工具动作按钮（定位钻孔在浏览器实测 display:none）→ `_append`
+  对 assistant 消息继承上一条的 actions；确认按钮行挂在 html.Div 的 v_show
+  不生效（Vue 不处理非组件属性）→ 移到 VBtn。
+
+**后果**：AI 助手完整闭环跑通——离线 mock 演示覆盖 A–G 七个场景并产出三维
+截图；浏览器实测 filter_blocks（6652/6660 块）、模型更新确认-取消、
+query_drillhole 三维内嵌与"定位钻孔"跨页同步均正常；新增 38 项测试，
+全量 402 项全绿；`pip check` 无破损依赖；依赖锁定
+`requirements-phase4.3-lock.txt`。**真实 LLM 路径已实现但本机无 API Key
+未实测（演示用 mock）；所有数据为合成演示，未经过真实矿区数据验证。**
+

@@ -35,7 +35,8 @@ if str(PROJECT_ROOT / "src") not in sys.path:
 
 from data_engine.provenance import new_run_id  # noqa: E402
 
-TASK_STATUSES = ("QUEUED", "RUNNING", "SUCCESS", "FAILED", "SKIPPED")
+TASK_STATUSES = ("QUEUED", "RUNNING", "SUCCESS", "FAILED", "SKIPPED",
+                 "CANCELLED")
 
 STATUS_COLORS = {
     "QUEUED": "#9aa0a6",
@@ -43,6 +44,7 @@ STATUS_COLORS = {
     "SUCCESS": "#5a8f4c",
     "FAILED": "#c05656",
     "SKIPPED": "#9aa0a6",
+    "CANCELLED": "#9aa0a6",
 }
 
 
@@ -260,6 +262,30 @@ class ModelUpdateService:
             self._queue.put(tid)
         return {"status": "ok", "task_run_ids": created}
 
+    def cancel(self, task_run_id: str) -> dict[str, Any]:
+        """取消排队中的任务（Phase 4.3）。
+
+        QUEUED → CANCELLED；RUNNING 的任务无法安全中断底层管线，
+        如实返回不可取消，等待其完成或失败。
+        """
+        with self._lock:
+            tr = next((r for r in self._runs
+                       if r.task_run_id == task_run_id), None)
+            if tr is None:
+                return {"status": "error", "error": f"任务不存在: {task_run_id}"}
+            if tr.status == "CANCELLED":
+                return {"status": "ok", "task_run_id": task_run_id,
+                        "note": "任务已取消"}
+            if tr.status != "QUEUED":
+                return {"status": "error",
+                        "error": f"任务处于 {tr.status}，无法取消（请等待完成）"}
+            tr.status = "CANCELLED"
+            tr.finished_at = _now()
+            tr.note = (tr.note + "；" if tr.note else "") + "用户取消（AI 助手）"
+            self._save()
+        return {"status": "ok", "task_run_id": task_run_id,
+                "note": "已取消排队任务"}
+
     # ------------------------------------------------------------- 工作线程
     def _start_worker(self) -> None:
         if self._worker is not None:
@@ -283,6 +309,8 @@ class ModelUpdateService:
             tr = next((r for r in self._runs
                        if r.task_run_id == task_run_id), None)
         if tr is None:
+            return
+        if tr.status == "CANCELLED":  # 排队期间被取消：跳过执行
             return
         spec = TASK_MAP[tr.task]
         out_dir = (self.root / "outputs" / "reports" / "model_updates"

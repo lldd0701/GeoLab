@@ -33,6 +33,8 @@ class ToolSpec:
     description: str
     parameters: list[str] = field(default_factory=list)
     handler: Callable[..., dict[str, Any]] | None = None
+    requires_confirmation: bool = False  # Phase 4.3：执行前须用户确认
+    long_running: bool = False           # Phase 4.3：异步提交，返回任务 ID
 
 
 def _ok(**kw) -> dict[str, Any]:
@@ -115,9 +117,18 @@ def _query_drillhole(state: Any, hole_id: str) -> dict[str, Any]:
             ["composite_id", "z", "grade", "unit",
              "estimation_domain_id"]].to_dict("records")
     qc = service.qaqc_summary() or {}
+    render_png = ""
+    scene = getattr(state, "ai_scene", None)
+    if scene is not None:
+        try:
+            res = scene.show_drillholes(hole_id)
+            render_png = res.get("png", "") if res.get("status") == "ok" else ""
+        except Exception:  # noqa: BLE001 —— 三维失败不影响查询
+            pass
     return _ok(hole_id=hole_id, n_samples=int(len(sub)),
                analytes=analytes,
-               qaqc_status=qc.get("summary", "未生成 QA/QC 汇总"))
+               qaqc_status=qc.get("summary", "未生成 QA/QC 汇总"),
+               render_png=render_png)
 
 
 def _generate_section(state: Any, axis: str = "Z", position: float = 0.0,
@@ -215,10 +226,17 @@ class ToolRegistry:
                       [], _run_grade_statistics)
         self.register("run_resource_report", "生成资源评价汇总报告",
                       ["run_id"], _run_resource_report)
+        # Phase 4.3：AI 助手扩展工具（8 个，含需确认/异步标志）
+        # 延迟导入避免与 ai.tools 的模块级依赖形成循环。
+        from web_app.ai.tools import register_ai_tools
+        register_ai_tools(self, None)
 
     def register(self, name: str, description: str, parameters: list[str],
-                 handler: Callable) -> None:
-        self._tools[name] = ToolSpec(name, description, parameters, handler)
+                 handler: Callable, requires_confirmation: bool = False,
+                 long_running: bool = False) -> None:
+        self._tools[name] = ToolSpec(name, description, parameters, handler,
+                                     requires_confirmation=requires_confirmation,
+                                     long_running=long_running)
 
     def names(self) -> list[str]:
         return sorted(self._tools)

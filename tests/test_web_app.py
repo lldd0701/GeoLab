@@ -152,17 +152,27 @@ def test_service_missing_data_returns_none(tmp_path):
 
 
 # ------------------------------------------------------- ToolRegistry
-def test_registry_exposes_exactly_eight_tools():
+def test_registry_exposes_exactly_sixteen_tools():
+    """Phase 4.3：8 个基础工具 + 8 个 AI 助手工具。"""
     reg = ToolRegistry()
     assert reg.names() == [
-        "generate_section", "load_project", "query_block",
-        "query_drillhole", "run_grade_statistics", "run_resource_report",
+        "compare_model_versions", "export_analysis_report", "filter_blocks",
+        "generate_section", "ingest_drillhole_data", "load_project",
+        "query_block", "query_drillhole", "query_run_status",
+        "rebuild_drillhole_trajectory", "run_grade_statistics",
+        "run_model_update", "run_qaqc", "run_resource_report",
         "show_block_model", "show_geological_model",
     ]
     specs = reg.specs()
-    assert len(specs) == 8
+    assert len(specs) == 16
     assert all(s["description"] for s in specs)
     assert "block_id" in reg.spec("query_block")["parameters"]
+    # Phase 4.3：确认/异步标志
+    for name in ("ingest_drillhole_data", "rebuild_drillhole_trajectory",
+                 "run_model_update"):
+        assert reg._tools[name].requires_confirmation is True
+    assert reg._tools["run_model_update"].long_running is True
+    assert reg._tools["query_run_status"].requires_confirmation is False
 
 
 def test_registry_rejects_unknown_tool_and_bad_params(tmp_path):
@@ -232,7 +242,9 @@ def test_build_app_smoke(tmp_path):
     # trame 3.13 事件注册检查：按钮控制器经 ctrl.trigger 注册
     for name in ("query_block_attrs", "reset_block_camera", "snapshot_block",
                  "reset_geo_camera", "snapshot_geo", "reset_drill_camera",
-                 "invoke_tool"):
+                 "invoke_tool", "ai_send", "ai_confirm_yes", "ai_confirm_no",
+                 "ai_clear", "ai_goto_hole", "ai_goto_block",
+                 "ai_refresh_task_btn"):
         fn = server.controller.trigger_fn(name)
         assert callable(fn), f"控制器 {name} 未注册（click=('{name}',) 会失败）"
 

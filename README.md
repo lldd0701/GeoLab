@@ -5,10 +5,11 @@
 以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
 为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
 
-> **状态**：Phase 4.1 已完成——浏览器地质建模工作台（Trame + PyVista），
-> 通过 Chrome / Edge 本地访问（仅 127.0.0.1:8765），一站式查看 Phase 3C–3H
-> 全部成果（三维地质模型 / 块体模型 / 资源评价 / 钻孔数据 / AI 工具注册表）。
-> Phase 1 至 Phase 4.1 全部完成。本仓库不包含任何真实地质数据。
+> **状态**：Phase 4.3 已完成——AI 地质建模助手（自然语言对话调用全部已有
+> 地质建模 / 钻孔管理 / 块体估值 / 资源评价能力，OpenAI 兼容 Model Provider
+> 适配器，支持 Kimi / DeepSeek / GLM / 豆包，API Key 仅存本地环境变量）。
+> 工作台通过 Chrome / Edge 本地访问（仅 127.0.0.1:8765），Phase 1 至
+> Phase 4.3 全部完成。本仓库不包含任何真实地质数据。
 
 ## 开发历程
 
@@ -27,6 +28,8 @@
 | Phase 3G-2 | 三维块体普通克里金（点-块/块-块平均协方差、多域独立估值+混合域合成、5 元素、合成场验证） | ✅ 完成 |
 | Phase 3H | 资源评价（密度赋值、吨位/品位/金属量、边界品位与品位-吨位曲线、资源分类证据） | ✅ 完成 |
 | Phase 4.1 | 浏览器地质建模工作台（Trame + PyVista，本地 Web，3C–3H 成果整合与 AI 工具注册表） | ✅ 完成 |
+| Phase 4.2 | 实时钻孔数据接入与模型更新（CSV 上传 + 目录监控、QA/QC 审核入库、模型更新链） | ✅ 完成 |
+| Phase 4.3 | AI 地质建模助手（自然语言对话调用 16 个注册工具，OpenAI 兼容 Provider，确认/异步/持久化） | ✅ 完成 |
 
 Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
 模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
@@ -164,6 +167,29 @@ QA/QC 拦截（跨孔重复 sample_id）→ 修正 → 审核 → 轨迹重建�
 依赖锁定 `requirements-phase4.2-lock.txt`。**全部演示基于合成数据，
 未经过真实矿区数据验证。**
 
+Phase 4.3 关键记录：全量 402 项自动化测试全部通过（Phase 4.2 364 项 +
+本阶段 38 项 AI 助手测试）；**零新增第三方依赖**（Provider 适配器复用
+requests 直连 OpenAI 兼容 `/chat/completions`，内置极简 .env 解析）；
+统一 Model Provider Adapter（OpenAI 兼容格式，预置 Kimi/DeepSeek/GLM/
+豆包/OpenAI 配置，API Key 仅存本地环境变量或 `.env`，不进入前端、
+不提交 GitHub）；AI Assistant 页面（对话历史、项目上下文、工具调用
+状态、统计表/三维图内嵌、确认-取消机制、错误反馈、多轮交互、点击定位
+跨页同步）；Tool Registry 扩展至 16 个工具（新增
+ingest_drillhole_data / run_qaqc / compare_model_versions /
+rebuild_drillhole_trajectory / run_model_update / query_run_status /
+filter_blocks / export_analysis_report），固定参数 Schema + 输入验证，
+AI 只调用注册工具、不执行任意代码；查询类工具直接执行，导入/轨迹重建/
+模型重算执行前须用户确认（CONFIRM_TOOLS），长任务异步返回 task_run_id
+可查询/取消（ModelUpdateService 新增 CANCELLED 状态），每次执行持久化
+参数、输入版本、run_id 与输出（`outputs/reports/ai/`）；离线 mock 演示
+覆盖 A–G 七个典型场景（钻孔查询/块体筛选/模型对比/QA/QC/模型更新确认-
+取消/边界品位/报告导出）并产出三维截图；浏览器实测
+filter_blocks（6652/6660 块）/确认-取消/钻孔查询与"定位钻孔"跨页同步
+均正常；决策记录 ADR-013；配置说明见
+`docs/architecture/web_workbench.md` 与 `config/ai_provider.env.example`。
+**真实 LLM 路径已实现，本机演示使用 `GEOLAB_AI_PROVIDER=mock` 的
+MockProvider；全部数据为合成演示，未经过真实矿区数据验证。**
+
 ## 特性
 
 - 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
@@ -204,11 +230,15 @@ QA/QC 拦截（跨孔重复 sample_id）→ 修正 → 审核 → 轨迹重建�
 - 资源引擎：密度赋值（口径/统计/异常标记/NULL 纪律）、吨位与金属量
   （active leaf + 混合域分域 + 单位公式）、多边界品位分析（两种选矿口径 +
   品位-吨位曲线）、资源分类证据（九类证据 + 人工确认，不自动分类）
-- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3f2-lock.txt`）
-- 自动化测试：323 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 +
-  域 15 + 组合 24 + 统计 15 + 空间统计 14 + 去丛集 10 + 变异函数 22 +
-  邻域 15 + 克里金 17 + 交叉验证 18 + 块模型引擎 26 + 域编码 21 +
-  块协方差 21 + 块克里金 26 + 资源评价 25）
+- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase4.3-lock.txt`）
+- AI 地质建模助手：OpenAI 兼容 Model Provider（Kimi / DeepSeek / GLM / 豆包 /
+  OpenAI / mock），16 个固定工具接口（参数 Schema + 输入验证），确认-取消机制、
+  异步任务查询/取消、执行记录持久化、对话中三维展示与跨页定位
+- 自动化测试：402 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 数据模型 9 + 坐标 5 +
+  QA/QC 11 + 轨迹 10 + 域 14 + 组合 26 + 统计 14 + 空间统计 14 + 去丛集 10 +
+  变异函数 22 + 邻域 15 + 克里金 17 + 交叉验证 18 + 块模型引擎 26 + 域编码 21 +
+  块协方差 21 + 块克里金 26 + 资源评价 25 + 数据接入 16 + 模型更新服务 9 +
+  Web 集成 16 + AI 助手 38）
 - 离屏渲染支持：无 GPU 亦可生成测试渲染图
 
 ## 目录结构

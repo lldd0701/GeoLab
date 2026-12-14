@@ -24,7 +24,8 @@ MENU_ITEMS = [
     ("ingestion", "mdi-cloud-upload", "Data Ingestion",
      "CSV 上传/监控/审核"),
     ("model_update", "mdi-sync", "Model Updates", "模型更新/版本/差异"),
-    ("tools", "mdi-robot-outline", "AI 工具注册表", "8 个固定工具接口"),
+    ("assistant", "mdi-robot", "AI Assistant", "自然语言对话/工具调用"),
+    ("tools", "mdi-robot-outline", "AI 工具注册表", "固定工具接口"),
 ]
 
 

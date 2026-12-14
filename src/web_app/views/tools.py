@@ -32,12 +32,12 @@ def build(server, app_state) -> list:
                         rows, columns=["name", "description", "parameters"],
                         max_rows=20)
                 v3.VCardText(children=[
-                    "AI / 脚本只能通过这些接口操作现有模块（load_project / "
-                    "show_geological_model / show_block_model / query_block / "
-                    "query_drillhole / generate_section / "
-                    "run_grade_statistics / run_resource_report）；"
-                    "不允许直接修改底层文件与算法。本阶段仅完成注册与接口"
-                    "调用测试，不开发复杂 Agent。"], classes="text-caption")
+                    "AI / 脚本只能通过这些接口操作现有模块；Phase 4.3 新增 "
+                    "ingest_drillhole_data / run_qaqc / "
+                    "compare_model_versions / rebuild_drillhole_trajectory / "
+                    "run_model_update / query_run_status / filter_blocks / "
+                    "export_analysis_report，共 16 个固定工具。"
+                    "不允许直接修改底层文件与算法。"], classes="text-caption")
             with v3.VCard(classes="pa-2", variant="outlined") as demo:
                 v3.VCardTitle(children=["接口调用演示"],
                               classes="text-subtitle-1")

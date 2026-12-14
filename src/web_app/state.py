@@ -91,6 +91,21 @@ DEFAULT_STATE = {
     "drill_data_version": "",
     "dh_compare_old": False,
     "dh_version_note": "",
+    # ---- Phase 4.3 AI 助手页 ----
+    "ai_chat_html": "",
+    "ai_busy": False,
+    "ai_status": "",
+    "ai_input": "",
+    "ai_element": "Mo",
+    "ai_domain_id": "",
+    "ai_domain_options": [],
+    "ai_provider_json": "{}",
+    "ai_pending_json": "{}",
+    "ai_pending_label": "",
+    "ai_confirm_visible": False,
+    "ai_locate_hole": "",
+    "ai_locate_block": "",
+    "ai_refresh_task": "",
 }
 
 
@@ -105,6 +120,8 @@ class AppState:
     tools: Any = None  # ToolRegistry（由 main 注入）
     ingestion: Any = None   # IngestionService（Phase 4.2，main 注入）
     model_updates: Any = None  # ModelUpdateService（Phase 4.2，main 注入）
+    assistant: Any = None   # AssistantService（Phase 4.3，main 注入）
+    ai_scene: Any = None    # AssistantScene（Phase 4.3，main 注入）
 
 
 def png_data_uri(path: str | Path) -> str:

@@ -35,6 +35,7 @@ from web_app.model_update_service import ModelUpdateService  # noqa: E402
 from web_app.project_service import ProjectService  # noqa: E402
 from web_app.state import DEFAULT_STATE, AppState  # noqa: E402
 from web_app.tool_registry import ToolRegistry  # noqa: E402
+from web_app.ai import AssistantScene, AssistantService  # noqa: E402
 from web_app.visualization_service import (BlockScene, DrillholeScene,  # noqa: E402
                                            GeoScene)
 from web_app.components.layout import build_shell  # noqa: E402
@@ -50,11 +51,16 @@ def _safe_scene(name: str, builder) -> object | None:
 
 
 def _wire_live_updates(server, app_state) -> None:
-    """后台实时状态推送（Phase 4.2）。
+    """后台实时状态推送（Phase 4.2 + 4.3）。
 
-    工作线程每 3s 把接入/模型更新快照放入线程安全队列；服务器事件循环
-    上的监控任务把快照应用到 trame state（官方 StateQueue 机制），
-    由各页面 @state.change("live_ing"/"live_mu") 实时刷新。
+    - 工作线程每 3s 把接入/模型更新快照放入线程安全队列；
+    - AI 助手对话线程把 UI 状态（对话/确认/定位按钮）放入独立队列；
+    - 服务器事件循环上的监控任务把快照应用到 trame state
+      （官方 StateQueue 机制），各页面 @state.change 实时刷新。
+
+    注意：trame 的 trigger handler 在事件循环内同步执行，任何长耗时调用
+    （Provider HTTP、工具重算）都会冻结服务——因此 AI 对话只在队列
+    入队一个消息，真正对话在后台线程执行。
     """
     import queue as _queue
     try:
@@ -66,15 +72,17 @@ def _wire_live_updates(server, app_state) -> None:
         print(f"[web_app] 实时推送不可用: {exc}")
         return
 
-    q = _queue.Queue(maxsize=40)
-    sq = StateQueue(q, auto_flush=True)
+    q_live = _queue.Queue(maxsize=40)
+    sq_live = StateQueue(q_live, auto_flush=True)
+    q_ai = _queue.Queue(maxsize=200)
+    sq_ai = StateQueue(q_ai, auto_flush=True)
     stop = threading.Event()
 
     def _publisher():
         while not stop.is_set():
             stop.wait(3.0)
             try:
-                sq.update({
+                sq_live.update({
                     "live_ing": app_state.ingestion.snapshot(),
                     "live_mu": app_state.model_updates.snapshot(),
                     "live_tick": time.time(),
@@ -85,10 +93,15 @@ def _wire_live_updates(server, app_state) -> None:
     threading.Thread(target=_publisher, daemon=True,
                      name="geolab-live-push").start()
 
+    # AI 助手：绑定服务端状态读取 + 线程安全发布（经队列回流事件循环）
+    if app_state.assistant is not None:
+        app_state.assistant.bind(server.state, sq_ai.update)
+
     @server.controller.add_task("on_server_ready")
     async def _start_monitor(**_):
         try:
-            create_state_queue_monitor_task(server, sq.queue, delay=2)
+            create_state_queue_monitor_task(server, sq_live.queue, delay=2)
+            create_state_queue_monitor_task(server, sq_ai.queue, delay=0.25)
         except Exception as exc:  # pragma: no cover
             print(f"[web_app] 实时监控任务创建失败: {exc}")
 
@@ -110,6 +123,11 @@ def build_app(root: str | Path | None = None, server=None,
                          tools=ToolRegistry(),
                          ingestion=IngestionService(root),
                          model_updates=ModelUpdateService(root))
+
+    # ---- Phase 4.3：AI 工具注册在 ToolRegistry 内部完成；此处建助手服务 ----
+    app_state.ai_scene = AssistantScene(service,
+                                        root / "outputs" / "renders")
+    app_state.assistant = AssistantService(root, app_state.tools, app_state)
 
     # ---- 启动期静态数据（浏览器可见的轻量 JSON）----
     overview = service.project_overview()
@@ -190,6 +208,7 @@ def build_app(root: str | Path | None = None, server=None,
             "ingestion": lambda: views.ingestion.build(server, app_state),
             "model_update": lambda: views.model_updates.build(server,
                                                               app_state),
+            "assistant": lambda: views.assistant.build(server, app_state),
             "tools": lambda: views.tools.build(server, app_state),
         }
         pages: dict[str, list] = {}
