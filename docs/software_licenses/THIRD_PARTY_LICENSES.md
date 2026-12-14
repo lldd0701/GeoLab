@@ -1,6 +1,6 @@
 # GeoLab — Third-Party Licenses
 
-本文件记录 GeoLab 虚拟环境（Python 3.12.10）中全部 58 个发行包的名称、版本与许可证。
+本文件记录 GeoLab 虚拟环境（Python 3.12.10）中全部 59 个发行包的名称、版本与许可证。
 信息提取自两处：① 本地 `.venv` 各包 dist-info/METADATA 的 License / License-Expression 字段；
 ② PyPI 官方元数据（`https://pypi.org/pypi/<name>/<version>/json` 的 `license_expression`）。
 
@@ -44,6 +44,7 @@
 |---|---|---|---|
 | gstools | 1.7.0 | LGPL-3.0 | METADATA |
 | gstools_cython | 1.2.0 | LGPL-3.0-or-later | METADATA |
+| PyKrige | 1.7.3 | BSD-3-Clause | METADATA (License-Expression) |
 | emcee | 3.1.6 | MIT | METADATA |
 | hankel | 1.2.2 | MIT | METADATA |
 | meshio | 5.3.5 | MIT | METADATA |
@@ -119,7 +120,7 @@
 1. **EUPL-1.2（gempy / gempy_engine / gempy_viewer）**：互惠条款——对 GemPy
    组件源代码的修改与衍生作品须以 EUPL-1.2 分发；本项目仅作为依赖调用，
    未复制其源代码。
-2. **BSD-3-Clause**（numpy/pandas/scipy/vtk/shapely 等）：保留版权声明与免责声明。
+2. **BSD-3-Clause**（numpy/pandas/scipy/vtk/shapely/PyKrige 等）：保留版权声明与免责声明。
 3. **Apache-2.0**（pyarrow/requests/cyclopts 等）：保留版权、许可与 NOTICE 文件；
    修改文件须声明。
 4. **MIT**（pyvista/pydantic/pytest 等）：保留版权与许可声明。

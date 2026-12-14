@@ -198,3 +198,68 @@ src/
   全量 154 项测试通过；演示运行 `F1-20261214-143820-da26de`：
   16 个空间样品、10 张图、去丛集与变异函数输出完整。
 
+## ADR-007：三维普通克里金与交叉验证（采纳，2026-12-14，Phase 3F-2）
+
+**背景**：在 Phase 3F-1 变异函数能力之上建立三维普通克里金（OK）估值与
+交叉验证能力。本阶段仅点位估值（组合样中点作为点支持近似），
+**不开发正式块体模型、不计算资源量**。
+
+**决策**：
+
+- 模块：新增 `src/neighborhood_engine`（搜索椭球、域隔离、样品配额、
+  方向分区）、`src/kriging_engine`（GSTools CovModel 构建、OK 求解器、
+  批量估值与运行控制）两个平级模块；`src/validation` 扩展交叉验证
+  与验证指标；演示管线 `src/run_engine/phase3f2_pipeline.py`；
+  配置文件 `config/algorithm_profiles/search_neighborhood.yaml` 与
+  `ordinary_kriging.yaml`。
+- 混合架构：**GSTools + PyKrige + GeoLab Neighborhood Engine**。
+  GSTools 负责 CovModel 定义（Spherical/Exponential/Gaussian、
+  nugget/sill/range、anisotropy、rotation）与小规模全局对照；
+  PyKrige 1.7.3（`pykrige.ok3d.OrdinaryKriging3D`）作为独立对照实现；
+  GeoLab 自研 OK 求解器 + 邻域搜索为**生产接口候选**。
+  GSTools Ordinary 对全部条件样品建矩阵，禁止直接用于大型全样品全局估值；
+  PyKrige 原生移动窗口先独立测试，不与 GeoLab 自定义邻域搜索混用。
+- 接口兼容性（已实测）：GSTools CovModel 经 `pykrige_kwargs` 属性族
+  传给 PyKrige OK3D 后，exact_values=True 下估值与方差**完全一致**，
+  含各向异性 len_scale=[80,15,15] 与三维旋转 angles=[30°,20°,10°]；
+  exact_values=False 两者不一致（≈0.03 量级）→ 生产接口固定精确插值模式，
+  cond_err 显式处理。PyKrige 1.7.3 对 int64 坐标报类型错误 →
+  坐标必须显式 float64。
+- 各向异性坐标处理：GSTools `isometrize(pos)` 返回 (3,N)，
+  `M = matrix_isotropify @ matrix_derotate`（先 derotate 再缩放，
+  derotate 为 Tait-Bryan z→y→x、取负角交替符号）。GeoLab 方位/倾伏约定：
+  X=Easting、Y=Northing、Z=Elevation（向上为正）、方位自北（+Y）顺时针、
+  倾伏向下为正；主轴单位向量
+  `u=(sin az·cos pl, cos az·cos pl, −sin pl)`；
+  azplunge→GSTools angles 映射（已数值验证）：
+  `θz=arcsin(cos az·cos pl)`、`θy=atan2(sin pl, sin az·cos pl)`、
+  `θx=0`（仅 semi_major==minor 时成立；三轴不等须显式 gstools_angles）。
+  搜索椭球在 `isometrize` 变换空间内以球查询，与变异函数主方向一致。
+- OK 求解器数学约定（已与 PyKrige/GSTools 三方对照 ~1e-15）：
+  变差函数系统 `[[γ_ij,1],[1,0]]·λ=[γ_i0,1]`；对角 γ_ii=0
+  （块金体现在非对角项与 k0 向量，与 PyKrige 对角置零约定一致）；
+  exact 模式下目标与样品重合项（h0≤1e-12）置 0（精确插值）；
+  带测量误差（cond_err>0）时对角加 σe² 且方差公式为
+  `σ² = λ·γ₀ + μ + σe²·‖λ‖²`（σe²·‖λ‖² 项不可省略）；
+  条件数 >1e12 伪逆回退并记录；浮点误差内微小负方差按容差截零并记录，
+  明显负方差 FAILED；负估值不截零。
+- 点支持边界：组合样为有限长度支持，以中点坐标作点支持近似
+  （每个 run_meta 与验收报告均注明）；点位克里金结果**不是**块体平均
+  品位，不用于资源量计算。
+- 交叉验证策略：LOOCV / Leave-One-Hole-Out / Spatial Block CV 三种；
+  变异函数参数冻结自 Phase 3F-1 全部数据拟合 → 标注
+  **fixed-variogram conditional validation**（本阶段不开展每折重拟合
+  的完整独立验证，不伪造）；留出样品品位不参与任何参数拟合；
+  钻孔不足（<3）报告数据不足；区块尺度敏感性参考变程与钻孔分布；
+  指标含 ME/MAE/RMSE/MedAE/Pearson/Spearman/回归斜率截距/
+  标准化误差/RMSSE/90%95% 预测区间覆盖，**不以 R² 单一判断**。
+- 依赖：新增 **PyKrige 1.7.3**（BSD-3-Clause；requires_python≥3.9；
+  运行时依赖 numpy≥1.20 + scipy<2,≥1.5.4；cp312 win_amd64 预编译 wheel；
+  未装 doc/plot/sklearn extra）。**未安装** PyTorch/CUDA/PyKeOps/
+  GSTools 新版本/GeostatsPy/PyGSLIB；GSTools 保持 1.7.0。
+  生成 `requirements-phase3f2-lock.txt`（59 包），pip check 无冲突。
+- 验证：新增 50 项测试（邻域 15、克里金 17、交叉验证与指标 18），
+  全量 **204 项**测试通过；关键计算与 PyKrige OK3D、GSTools krige 三方
+  独立实现对照（差异 ~1e-15）；演示运行 `F2-20261214-152522-2aaa9e`
+  （点位估值 731 目标、LOOCV/留孔/空间分块、邻域敏感性、10 张图）。
+

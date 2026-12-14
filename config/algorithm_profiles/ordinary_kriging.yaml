@@ -1,0 +1,24 @@
+# GeoLab — Ordinary Kriging 算法配置（Phase 3F-2）
+# 全部参数为合成演示默认值；真实项目参数不得硬编码，须按项目单独配置并记录来源。
+#
+# 纪律：
+#   - 估值使用已审核的理论变异函数，禁止估值时自动重新拟合。
+#   - exact_values 默认 true（精确插值）；cond_err 仅用于显式测量误差场景。
+#   - 不自动把负估值截断为零；不自动截顶；不自动用全域平均替代失败估值。
+#   - 本阶段仅点位估值（组合样中点作为点支持近似），不产生块体平均品位。
+
+default:
+  model_type: spherical            # spherical | exponential | gaussian
+  nugget: 0.05
+  sill: 1.0
+  major_range: 80.0
+  semi_major_range: 15.0
+  minor_range: 15.0
+  major_azimuth_deg: 0.0
+  major_plunge_deg: 0.0
+  rotation_convention: azplunge_clockwise_from_north
+  exact_values: true
+  cond_err: 0.0
+  pseudo_inv_tol: 1.0e-10
+  cond_number_warn: 1.0e12
+  variogram_model_id_prefix: SYNTH-DEMO

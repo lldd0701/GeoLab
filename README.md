@@ -5,8 +5,9 @@
 以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
 为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
 
-> **状态**：Phase 3F-1 已完成——空间统计、3D 去丛集与变异函数（GSTools）交付并通过验证。
-> Phase 1 至 Phase 3F-1 全部阶段完成。本仓库不包含任何真实地质数据。
+> **状态**：Phase 3F-2 已完成——三维普通克里金与交叉验证（GSTools + PyKrige +
+> GeoLab 邻域引擎）交付并通过验证。
+> Phase 1 至 Phase 3F-2 全部阶段完成。本仓库不包含任何真实地质数据。
 
 ## 开发历程
 
@@ -20,6 +21,7 @@
 | Phase 3D | 钻孔数据引擎与 QA/QC（标准化、轨迹、质量检查） | ✅ 完成 |
 | Phase 3E | 矿化域管理、组合样与品位统计（Domain/Compositing/Statistics） | ✅ 完成 |
 | Phase 3F-1 | 空间统计、3D 去丛集与变异函数（GSTools 1.7.0，实验/方向/孔内/理论拟合） | ✅ 完成 |
+| Phase 3F-2 | 三维普通克里金与交叉验证（PyKrige 1.7.3，邻域引擎/OK 求解器/LOOCV/留孔/空间分块） | ✅ 完成 |
 
 Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
 模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
@@ -48,6 +50,18 @@ cKDTree 实现）、3D 单元去丛集（多网格偏移、Σw=n 约定、敏感
 **本阶段全部演示基于合成数据（Cholesky 合成场与合成钻孔组合样），
 未经过真实矿区数据验证；不执行块体模型、克里金与资源量估算。**
 
+Phase 3F-2 关键记录：全量 204 项自动化测试全部通过（Phase 3F-1 154 项 +
+本阶段 50 项）；新增 PyKrige 1.7.3（BSD-3-Clause，cp312 预编译 wheel）；
+邻域引擎（搜索椭球、域隔离、每孔配额、八分区、INSUFFICIENT_NEIGHBORS 阻断）
++ OK 求解器（变差函数系统、γ(0)=0 对角约定、cond_err 方差公式、伪逆回退）
++ 三种交叉验证（LOOCV / 留孔 / 空间分块，fixed-variogram conditional
+validation 标注）；GeoLab 求解器与 PyKrige OK3D、GSTools krige 三方对照
+差异 ~1e-15；决策记录 ADR-007；算法说明
+`docs/architecture/{kriging_algorithm,neighborhood_search,cross_validation}.md`；
+演示运行 `F2-20261214-152522-2aaa9e`（点位估值 731 目标、邻域敏感性、10 张图）。
+**本阶段仅点位估值（组合样中点作点支持近似），不开发块体模型、不计算资源量；
+全部演示基于合成数据，未经过真实矿区数据验证。**
+
 ## 特性
 
 - 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
@@ -68,9 +82,16 @@ cKDTree 实现）、3D 单元去丛集（多网格偏移、Σw=n 约定、敏感
 - 变异函数引擎：全向/三维方向/孔内（Downhole）实验变异函数
   （Matheron 默认、Cressie-Hawkins 对照）+ Spherical/Exponential/Gaussian
   理论拟合（GSTools 1.7.0，参数可追溯，不自动选模型）
-- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3f1-lock.txt`）
-- 自动化测试：154 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 +
-  域 15 + 组合 24 + 统计 15 + 空间统计 14 + 去丛集 10 + 变异函数 22）
+- 邻域引擎：三维局部搜索椭球（与变异函数主方向一致、域隔离、每孔配额、
+  八分区、最小样品数阻断）
+- 克里金引擎：三维普通克里金点位估值（GSTools CovModel + 自研 OK 求解器，
+  PyKrige/GSTools 三方对照 ~1e-15；条件数诊断、伪逆回退、负方差容差）
+- 交叉验证：LOOCV / Leave-One-Hole-Out / Spatial Block CV + 全套验证指标
+  （fixed-variogram conditional validation 标注，防数据泄漏）
+- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase3f2-lock.txt`）
+- 自动化测试：204 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 钻孔工程 35 +
+  域 15 + 组合 24 + 统计 15 + 空间统计 14 + 去丛集 10 + 变异函数 22 +
+  邻域 15 + 克里金 17 + 交叉验证 18）
 - 离屏渲染支持：无 GPU 亦可生成测试渲染图
 
 ## 目录结构
@@ -94,8 +115,8 @@ logs/          安装与运行日志（不进入版本库）
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. 安装锁定依赖（含 numpy/pandas/scipy/vtk/pyvista/gempy/pyarrow/gstools 等）
-python -m pip install -r requirements-phase3f1-lock.txt
+# 2. 安装锁定依赖（含 numpy/pandas/scipy/vtk/pyvista/gempy/pyarrow/gstools/PyKrige 等）
+python -m pip install -r requirements-phase3f2-lock.txt
 
 # 3. 运行测试
 python -m pytest tests -v
@@ -112,6 +133,9 @@ python src\run_engine\phase3e_pipeline.py
 
 # 7. Phase 3F-1 演示管线（空间定位 → 空间统计 → 去丛集 → 变异函数 → 理论拟合）
 python src\run_engine\phase3f1_pipeline.py
+
+# 8. Phase 3F-2 演示管线（点位估值 → 三种交叉验证 → 邻域敏感性 → 可视化）
+python src\run_engine\phase3f2_pipeline.py
 ```
 
 开发环境验证基准：Windows 11 x64 / Python 3.12.10 / pip 26.3.1；
