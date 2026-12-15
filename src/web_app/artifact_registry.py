@@ -31,6 +31,7 @@ PHASE_LABELS = {
     "3G-1": "Phase 3G-1 块体模型几何",
     "3G-2": "Phase 3G-2 块体克里金",
     "3H": "Phase 3H 资源评价",
+    "E01": "Phase 5 数据集验收 (Orebit 01-Emas)",
 }
 
 
@@ -103,6 +104,7 @@ class ArtifactRegistry:
         self._scan_3f2()
         self._scan_3g()
         self._scan_3h()
+        self._scan_orebit01()
         self._scan_reports()
         for a in self.artifacts:
             self.by_phase.setdefault(a.phase, []).append(a)
@@ -232,6 +234,44 @@ class ArtifactRegistry:
         for png in (self.root / "outputs" / "reports" / "resource_evaluation").glob(
                 str(Path("*") / "cutoff_curves_*.png")):
             self._add("3H", "cutoff_curves", png.stem, png, "png")
+
+    # ------------------------------------------- Orebit 01-Emas 验收
+    def _scan_orebit01(self) -> None:
+        """Phase 5 数据集验收成果（outputs/models|reports|renders/orebit01/）。"""
+        base = self.root / "outputs"
+        files = {
+            "orebit01_grid_classes.vti": ("orebit_grid",
+                                          "验收网格 (岩性/蚀变 VTI)"),
+            "vein_centerline_surface.vtp": ("orebit_vein_surface",
+                                            "矿脉中线面 (VTP)"),
+            "vein_grid_estimate_Au.parquet": ("orebit_grade_estimate",
+                                              "矿脉 Au 品位估值"),
+            "vein_grid_estimate_Ag.parquet": ("orebit_grade_estimate",
+                                              "矿脉 Ag 品位估值"),
+            "vein_composites_Au.parquet": ("orebit_composites",
+                                           "矿脉组合样 Au"),
+            "vein_composites_Ag.parquet": ("orebit_composites",
+                                           "矿脉组合样 Ag"),
+            "cv_loocv_au_records.parquet": ("orebit_cv_records",
+                                            "留一交叉验证记录"),
+            "cv_loho_au_records.parquet": ("orebit_cv_records",
+                                           "留孔交叉验证记录"),
+        }
+        for run_dir in sorted((base / "models" / "orebit01").glob("*")):
+            if not run_dir.is_dir():
+                continue
+            for f, (kind, name) in files.items():
+                self._add("E01", kind, name, run_dir / f,
+                          f.rsplit(".", 1)[-1])
+        for png in sorted((base / "renders" / "orebit01").glob(
+                str(Path("*") / "*.png"))):
+            self._add("E01", "render", png.stem, png, "png")
+        for md in sorted((base / "reports" / "orebit01").glob(
+                str(Path("*") / "acceptance_report.md"))):
+            self._add("E01", "orebit_acceptance_report", "验收报告", md, "md")
+        for m in sorted((base / "reports" / "orebit01").glob(
+                str(Path("*") / "run_meta.json"))):
+            self._add("E01", "orebit_run_meta", "运行元数据", m, "json")
 
     # ------------------------------------------------------------- 报告
     def _scan_reports(self) -> None:

@@ -182,6 +182,45 @@ class ProjectService:
         p = self.path_of("geological_grid")
         return Path(p) if p else None
 
+    # --------------------------------------------- Orebit 01-Emas 验收
+    def orebit_grid_path(self) -> Path | None:
+        p = self.path_of("orebit_grid")
+        return Path(p) if p else None
+
+    def orebit_vein_surface_path(self) -> Path | None:
+        p = self.path_of("orebit_vein_surface")
+        return Path(p) if p else None
+
+    def orebit_grade_frame(self, analyte: str) -> pd.DataFrame | None:
+        """矿脉网格品位估值帧（Au/Ag），按分析元素取最新 run。"""
+        key = f"orebit_grade:{analyte}"
+        if key in self._frames:
+            return self._frames[key]
+        for a in reversed(self.registry.of_kind("orebit_grade_estimate")):
+            if analyte in a.name:
+                try:
+                    frame = pd.read_parquet(Path(a.path))
+                except Exception:
+                    continue
+                self._frames[key] = frame
+                return frame
+        return None
+
+    def drill_version_assay_frame(self,
+                                  version: str | None = None) -> pd.DataFrame | None:
+        """指定/最新数据版本的原始化验长表（无组合样钻孔的回退数据源）。"""
+        base = self.root / "data" / "processed" / "drillholes"
+        if version:
+            p = base / version / "assay.csv"
+            if p.exists():
+                return pd.read_csv(p)
+            return None
+        cands = [d / "assay.csv" for d in sorted(base.glob("*"))
+                 if d.is_dir() and (d / "assay.csv").exists()]
+        if not cands:
+            return None
+        return pd.read_csv(cands[-1])  # 最新数据版本
+
     # ------------------------------------------------------------- 汇总
     def project_overview(self) -> dict[str, Any]:
         """Dashboard 概览：全部真实存在的成果统计。"""

@@ -95,7 +95,7 @@ def build(server, app_state, vtk_factory=None) -> list:
                                 max_width="900"):
                     with v3.VCard() as snap_card:
                         v3.VCardTitle(children=["服务端渲染快照"])
-                        v3.VImg(src=("snapshot_image",), max_width="860")
+                        v3.VCardText(v_html=("snapshot_image_html",))
                         v3.VBtn(children=["关闭"],
                                 click="snapshot_open = false",
                                 classes="ma-2")
@@ -176,7 +176,11 @@ def build(server, app_state, vtk_factory=None) -> list:
         from web_app.state import png_data_uri
         out = app_state.root / "outputs" / "web_app" / "block_snapshot.png"
         scene.screenshot(out)
-        state.snapshot_image = png_data_uri(out)
+        uri = png_data_uri(out)
+        state.snapshot_image = uri
+        state.snapshot_image_html = (
+            f"<img src='{uri}' style='max-width:860px;width:100%' "
+            f"alt='snapshot'/>")
         state.snapshot_open = True
     ctrl.trigger("snapshot_block")(_snapshot)
 

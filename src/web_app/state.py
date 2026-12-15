@@ -40,11 +40,18 @@ DEFAULT_STATE = {
     "geo_slice_enabled": False,
     "geo_slice_axis": "Z",
     "geo_slice_position": -250.0,
+    # ---- 验收模型图层（Orebit 01-Emas）----
+    "geo_show_orebit": True,
+    "geo_show_vein_surface": True,
+    "geo_orebit_mode": "lith",
+    "geo_orebit_modes": [],
     # ---- 钻孔页 ----
     "hole_options": [],
     "hole_id": "",
     "hole_info": "{}",
     "hole_assay_image": "",
+    "hole_assay_html": "<span>选择钻孔后显示。</span>",
+    "hole_assay_label": "Assay 化验曲线（组合样，合成数据）",
     # ---- 资源评价页 ----
     "resource_run_id": "",
     "resource_run_ids": [],
@@ -56,6 +63,7 @@ DEFAULT_STATE = {
     "classification_json": "{}",
     # ---- 快照（服务端渲染兼容选项）----
     "snapshot_image": "",
+    "snapshot_image_html": "",
     "snapshot_note": "",
     "snapshot_open": False,
     # ---- Dashboard ----

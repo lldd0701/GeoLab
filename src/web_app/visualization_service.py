@@ -56,6 +56,23 @@ def _field_values(mesh: pv.DataSet, field: str) -> np.ndarray:
     return vals
 
 
+# Orebit 01-Emas 验收网格的着色模式：类别（岩性/蚀变）与连续品位
+OREBIT_LITH_LABELS = {0.0: "围岩", 1.0: "石英脉 VN", 2.0: "网脉晕 STK",
+                      4.0: "角砾 BX"}
+OREBIT_ALT_LABELS = {0.0: "硅化 SIL", 2.0: "绢云母 ARG", 3.0: "青盘岩 PROP",
+                     4.0: "新鲜 FRESH"}
+OREBIT_MODES = {
+    "lith": {"field": "lith_class", "labels": OREBIT_LITH_LABELS,
+             "cmap": "viridis", "title": "岩性类别"},
+    "alt": {"field": "alt_class", "labels": OREBIT_ALT_LABELS,
+            "cmap": "viridis", "title": "蚀变类别"},
+    "au": {"field": "au_est", "labels": None, "cmap": "inferno",
+           "title": "Au 品位 (g/t)"},
+    "ag": {"field": "ag_est", "labels": None, "cmap": "inferno",
+           "title": "Ag 品位 (g/t)"},
+}
+
+
 class BlockScene:
     """块体模型场景：颜色映射 / 域过滤 / 剖切 / 单体查询 / 快照。"""
 
@@ -223,7 +240,11 @@ class BlockScene:
 
 
 class GeoScene:
-    """三维地质模型场景：地层 VTI + 钻孔轨迹 + 图层开关 + 剖切。"""
+    """三维地质模型场景：地层 VTI + 钻孔轨迹 + 图层开关 + 剖切。
+
+    Phase 5 扩展：同时加载 Orebit 01-Emas 验收成果（岩性/蚀变网格 VTI、
+    矿脉中线面 VTP、Au/Ag 品位估值），提供独立图层与着色模式切换。
+    """
 
     def __init__(self, service: ProjectService):
         self.service = service
@@ -236,13 +257,68 @@ class GeoScene:
         self._hole_actor = "drillholes"
         self._slice_actor = "geo_slice"
         self._slice: tuple[str, float] | None = None
+        # ---- Orebit 验收模型 ----
+        self.orebit_grid: pv.DataSet | None = None
+        self.orebit_run_id: str | None = None
+        self.vein_surf: pv.DataSet | None = None
+        self._orebit_actor = "orebit_grid"
+        self._vein_actor = "vein_surface"
+        self._orebit_slice_actor = "orebit_slice"
+        self._orebit_mode: str = "lith"
         vti = service.geological_grid_path()
         if vti is not None:
             try:
                 self.grid = pv.read(str(vti))
             except Exception:
                 self.grid = None
+        self._load_orebit()
         self._rebuild()
+
+    def _load_orebit(self) -> None:
+        """加载 Orebit 验收网格 / 中线面 / 品位估值（缺失时保持 None）。"""
+        try:
+            from scipy.spatial import cKDTree
+        except Exception:  # noqa: BLE001 —— 无 scipy 时仅跳过品位映射
+            cKDTree = None
+        grid_path = self.service.orebit_grid_path()
+        if grid_path is not None:
+            try:
+                g = pv.read(str(grid_path))
+                if g.n_cells > 0:
+                    self.orebit_grid = g
+                    parts = grid_path.parts
+                    for p in parts:
+                        if p.startswith("E01-"):
+                            self.orebit_run_id = p
+                            break
+            except Exception:
+                self.orebit_grid = None
+        surf_path = self.service.orebit_vein_surface_path()
+        if surf_path is not None:
+            try:
+                self.vein_surf = pv.read(str(surf_path))
+            except Exception:
+                self.vein_surf = None
+        if self.orebit_grid is not None and cKDTree is not None:
+            cc = self.orebit_grid.cell_centers().points
+            tree = cKDTree(cc)
+            for an in ("Au", "Ag"):
+                fr = self.service.orebit_grade_frame(an)
+                if fr is None or "estimated_grade" not in fr.columns:
+                    continue
+                ok = fr[fr["estimated_grade"].notna()]
+                if ok.empty:
+                    continue
+                dist, idx = tree.query(ok[["x", "y", "z"]].to_numpy())
+                keep = dist < 1.0  # 目标网格与 VTI 同源，仅接受精确匹配
+                est = np.full(self.orebit_grid.n_cells, np.nan)
+                var = np.full(self.orebit_grid.n_cells, np.nan)
+                est[idx[keep]] = ok["estimated_grade"].to_numpy()[keep]
+                if "kriging_variance" in ok.columns:
+                    var[idx[keep]] = ok["kriging_variance"].to_numpy()[keep]
+                key = "au" if an == "Au" else "ag"
+                self.orebit_grid.cell_data[f"{key}_est"] = est
+                self.orebit_grid.cell_data[f"{key}_var"] = var
 
     def _latest_trajectories(self):
         try:
@@ -265,6 +341,20 @@ class GeoScene:
         traj_holes = set()
         if self._traj_frame is not None and len(self._traj_frame):
             traj_holes = set(self._traj_frame["hole_id"].astype(str))
+        n_vein_cells = 0
+        if self.orebit_grid is not None and \
+                "lith_class" in self.orebit_grid.cell_data:
+            n_vein_cells = int(
+                (_field_values(self.orebit_grid, "lith_class") == 1).sum())
+        orebit = {
+            "available": self.orebit_grid is not None,
+            "run_id": self.orebit_run_id or "未生成",
+            "grid_path": str(self.service.orebit_grid_path() or "未生成"),
+            "surface": self.vein_surf is not None,
+            "n_vein_cells": n_vein_cells,
+            "modes": [{"title": m["title"], "value": k}
+                      for k, m in OREBIT_MODES.items()],
+        }
         return {
             "available": self.available(),
             "model_path": str(self.service.geological_model_path()
@@ -276,6 +366,7 @@ class GeoScene:
                                  if self.holes_frame is not None else 0)),
             "bounds": [float(x) for x in self.grid.bounds] if self.grid
             else None,
+            "orebit": orebit,
             "layers": {
                 "lithology": self.available(),
                 "drillholes": bool(traj_holes) or self.holes_frame is not None,
@@ -284,7 +375,9 @@ class GeoScene:
         }
 
     def _rebuild(self) -> None:
-        for name in (self._lith_actor, self._hole_actor, self._slice_actor):
+        for name in (self._lith_actor, self._hole_actor, self._slice_actor,
+                     self._orebit_actor, self._vein_actor,
+                     self._orebit_slice_actor):
             self.plotter.remove_actor(name)
         if self.grid is not None:
             lith = _field_values(self.grid, "lith_id")
@@ -294,11 +387,81 @@ class GeoScene:
                                   scalars="lith_id", cmap="viridis",
                                   show_edges=False, annotations=ann,
                                   scalar_bar_args={"title": "lith_id"})
+        self._rebuild_orebit()
         if self._traj_frame is not None and len(self._traj_frame):
             self._add_drillholes(self._traj_frame)
         elif self.holes_frame is not None:
             self._add_drillholes(self.holes_frame)
         self._apply_slice()
+
+    # ------------------------------------------------ Orebit 验收图层
+    def _orebit_mode_spec(self) -> dict[str, Any]:
+        return OREBIT_MODES.get(self._orebit_mode, OREBIT_MODES["lith"])
+
+    def _rebuild_orebit(self) -> None:
+        self.plotter.remove_actor(self._orebit_actor)
+        self.plotter.remove_actor(self._vein_actor)
+        self.plotter.remove_actor(self._orebit_slice_actor)
+        if self.orebit_grid is not None:
+            spec = self._orebit_mode_spec()
+            field = spec["field"]
+            if field in self.orebit_grid.cell_data:
+                kwargs: dict[str, Any] = {
+                    "name": self._orebit_actor, "scalars": field,
+                    "cmap": spec["cmap"], "show_edges": False,
+                    "scalar_bar_args": {"title": spec["title"]},
+                }
+                if spec["labels"] is not None:
+                    vals = _field_values(self.orebit_grid, field)
+                    ann = {float(i): spec["labels"].get(float(i), f"{int(i)}")
+                           for i in np.unique(vals) if np.isfinite(float(i))}
+                    kwargs["annotations"] = ann
+                else:
+                    kwargs["nan_opacity"] = 0.0
+                try:
+                    self.plotter.add_mesh(self.orebit_grid, **kwargs)
+                except Exception:  # noqa: BLE001 —— 参数兼容回退
+                    kwargs.pop("nan_opacity", None)
+                    self.plotter.add_mesh(self.orebit_grid, **kwargs)
+        if self.vein_surf is not None:
+            self.plotter.add_mesh(self.vein_surf, name=self._vein_actor,
+                                  color="#8fbc8f", opacity=0.85,
+                                  show_edges=True, edge_color="#2e4d2e")
+
+    def set_orebit_mode(self, mode: str) -> None:
+        if mode not in OREBIT_MODES:
+            return
+        self._orebit_mode = mode
+        self._rebuild_orebit()
+        self._apply_orebit_slice()
+        self.on_change()
+
+    def _apply_orebit_slice(self) -> None:
+        self.plotter.remove_actor(self._orebit_slice_actor)
+        if self.orebit_grid is None or self._slice is None:
+            return
+        axis, pos = self._slice
+        normal = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}[axis]
+        try:
+            sl = self.orebit_grid.slice(normal=normal,
+                                        origin=[pos if n == 1 else 0.0
+                                                for n in normal])
+        except Exception:
+            return
+        if sl.n_cells == 0:
+            return
+        spec = self._orebit_mode_spec()
+        field = spec["field"]
+        if field not in self.orebit_grid.cell_data:
+            return
+        try:
+            self.plotter.add_mesh(sl, name=self._orebit_slice_actor,
+                                  scalars=field, cmap=spec["cmap"],
+                                  show_edges=True, nan_opacity=0.0)
+        except Exception:  # noqa: BLE001
+            self.plotter.add_mesh(sl, name=self._orebit_slice_actor,
+                                  scalars=field, cmap=spec["cmap"],
+                                  show_edges=True)
 
     def _add_drillholes(self, frame) -> None:
         segs = []
@@ -321,6 +484,10 @@ class GeoScene:
             actor = self.plotter.actors.get(self._lith_actor)
         elif layer == "drillholes":
             actor = self.plotter.actors.get(self._hole_actor)
+        elif layer == "orebit_grid":
+            actor = self.plotter.actors.get(self._orebit_actor)
+        elif layer == "vein_surface":
+            actor = self.plotter.actors.get(self._vein_actor)
         if actor is not None:
             actor.visibility = visible  # pyvista 0.49 Actor 属性
         self.on_change()
@@ -328,6 +495,7 @@ class GeoScene:
     def set_slice(self, axis: str, position: float, enabled: bool) -> None:
         self._slice = (axis.upper(), float(position)) if enabled else None
         self._apply_slice()
+        self._apply_orebit_slice()
         self.on_change()
 
     def _apply_slice(self) -> None:
@@ -348,7 +516,21 @@ class GeoScene:
                               cmap="viridis", show_edges=True)
 
     def reset_camera(self) -> None:
-        self.plotter.view_isometric()
+        if self.orebit_grid is not None:
+            b = self.orebit_grid.bounds
+            cx, cy, cz = ((b[0] + b[1]) / 2, (b[2] + b[3]) / 2,
+                          (b[4] + b[5]) / 2)
+            self.plotter.camera.focal_point = (cx, cy, cz)
+            self.plotter.camera.position = (
+                cx + 1.3 * (b[1] - b[0]),
+                cy + 1.3 * (b[3] - b[2]),
+                cz + 1.15 * (b[5] - b[4]))
+            self.plotter.camera.up = (0, 0, 1)
+            # 显式设置裁剪范围：场景含两套坐标系（本地 demo 与 UTM），
+            # 自动裁剪会把近裁面算成 ~14 km，直接裁掉聚焦对象。
+            self.plotter.camera.clipping_range = (1.0, 2.0e7)
+        else:
+            self.plotter.view_isometric()
         self.on_change()
 
     def screenshot(self, path: str | Path) -> Path:

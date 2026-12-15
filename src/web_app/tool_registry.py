@@ -110,6 +110,21 @@ def _query_drillhole(state: Any, hole_id: str) -> dict[str, Any]:
         return _not_generated("空间样品未生成")
     sub = sp[sp["hole_id"] == hole_id]
     if sub.empty:
+        # 回退：该数据版本未生成组合样，显示版本原始化验区间（真实数据）
+        raw = service.drill_version_assay_frame()
+        if raw is not None:
+            sub_raw = raw[raw["hole_id"] == hole_id]
+            if not sub_raw.empty:
+                intervals = sub_raw.sort_values(
+                    ["analyte", "from_depth"])[[
+                        "analyte", "from_depth", "to_depth", "value",
+                        "unit", "below_detection"
+                    ]].to_dict("records")
+                return _ok(
+                    hole_id=hole_id, n_samples=int(len(sub_raw)),
+                    analytes={}, raw_intervals=intervals,
+                    source="version_assay_raw",
+                    note="该数据版本未生成组合样，显示原始化验区间（合成数据）。")
         return _err(f"未找到钻孔 {hole_id}")
     analytes: dict[str, list[dict[str, Any]]] = {}
     for a, grp in sub.groupby("analyte"):
