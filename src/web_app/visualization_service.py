@@ -40,6 +40,25 @@ FIELD_LABELS = {
 }
 
 
+def _segments_polydata(segs: list) -> pv.PolyData:
+    """[(2,3)] 线段数组 → 显式 line cells 的 PolyData。
+
+    不能用 pv.lines_from_points：它把所有点串成一条折线，钻孔之间会被
+    首尾相连，画面上就是一片锯齿乱线（看起来像"毛刺"）。
+    """
+    arr = np.concatenate(segs, axis=0)          # (N, 2, 3) 每条线段一对端点
+    n = int(arr.shape[0])
+    pts = arr.reshape(-1, 3).astype(float)
+    cells = np.empty((n, 3), dtype=np.int64)
+    cells[:, 0] = 2
+    cells[:, 1] = np.arange(0, 2 * n, 2)
+    cells[:, 2] = np.arange(1, 2 * n, 2)
+    poly = pv.PolyData()
+    poly.points = pts
+    poly.lines = cells.ravel()
+    return poly
+
+
 def _make_plotter() -> pv.Plotter:
     pl = pv.Plotter(off_screen=True, window_size=(1024, 768))
     pl.set_background("#15171c")
@@ -398,7 +417,7 @@ class GeoScene:
             self.plotter.add_mesh(self.grid, name=self._lith_actor,
                                   scalars="lith_id", cmap="viridis",
                                   show_edges=False, annotations=ann,
-                                  scalar_bar_args={"title": "lith_id"})
+                                  show_scalar_bar=False)
         self._rebuild_orebit()
         if self._traj_frame is not None and len(self._traj_frame):
             self._add_drillholes(self._traj_frame)
@@ -518,9 +537,8 @@ class GeoScene:
                 continue
             segs.append(np.stack([pts[:-1], pts[1:]], axis=1))
         if segs:
-            pts2d = np.concatenate(segs, axis=0).reshape(-1, 3)
-            lines = pv.lines_from_points(pts2d)
-            self.plotter.add_mesh(lines, name=self._hole_actor,
+            self.plotter.add_mesh(_segments_polydata(segs),
+                                  name=self._hole_actor,
                                   color="#c8a24b", line_width=3)
 
     def set_layer(self, layer: str, visible: bool) -> None:
@@ -567,9 +585,9 @@ class GeoScene:
                           (b[4] + b[5]) / 2)
             self.plotter.camera.focal_point = (cx, cy, cz)
             self.plotter.camera.position = (
-                cx + 1.3 * (b[1] - b[0]),
-                cy + 1.3 * (b[3] - b[2]),
-                cz + 1.15 * (b[5] - b[4]))
+                cx + 1.75 * (b[1] - b[0]),
+                cy + 1.75 * (b[3] - b[2]),
+                cz + 1.55 * (b[5] - b[4]))
             self.plotter.camera.up = (0, 0, 1)
             # 显式设置裁剪范围：场景含两套坐标系（本地 demo 与 UTM），
             # 自动裁剪会把近裁面算成 ~14 km，直接裁掉聚焦对象。
@@ -726,10 +744,8 @@ class DrillholeScene:
                 continue
             segs.append(np.stack([pts[:-1], pts[1:]], axis=1))
         if segs:
-            pts2d = np.concatenate(segs, axis=0).reshape(-1, 3)
-            lines = pv.lines_from_points(pts2d)
-            self.plotter.add_mesh(lines, name=actor_name, color=color,
-                                  line_width=width)
+            self.plotter.add_mesh(_segments_polydata(segs), name=actor_name,
+                                  color=color, line_width=width)
 
     def highlight_hole(self, hole_id: str) -> bool:
         self.plotter.remove_actor(self._hi_actor)

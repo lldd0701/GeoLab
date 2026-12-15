@@ -163,13 +163,13 @@ def build_app(root: str | Path | None = None, server=None,
             state[axis] = "Z"
 
     def content_builder() -> dict[str, list]:
-        from trame_pyvista import PyVistaLocalView
+        from trame_pyvista import PyVistaRemoteView
         from trame.widgets import vuetify3 as v3
 
-        made: dict[str, object] = {}  # page -> PyVistaLocalView
+        made: dict[str, object] = {}  # page -> PyVistaRemoteView
 
         def view_factory(scene, page: str):
-            """在页面 VCard 上下文内创建 PyVistaLocalView。
+            """在页面 VCard 上下文内创建 PyVistaRemoteView。
 
             工厂在调用点执行：此时最内层活动元素是三维视图 VCard，
             本地视图直接挂到卡片（trame connect_parent 机制），
@@ -181,7 +181,9 @@ def build_app(root: str | Path | None = None, server=None,
 
             def _make():
                 try:
-                    view = PyVistaLocalView(scene.plotter)
+                    # 服务端渲染：浏览器端 vtk.js 本地视图在含 7 万体素 + 双色标的
+                    # 场景上会白屏/黑屏，且相机不同步；改远程渲染保证所见即所得。
+                    view = PyVistaRemoteView(scene.plotter)
                     made[page] = view
                     return view
                 except Exception as exc:

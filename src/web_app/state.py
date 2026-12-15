@@ -34,7 +34,7 @@ DEFAULT_STATE = {
     "slice_min": -500.0,
     "slice_max": 0.0,
     # ---- 三维地质模型页 ----
-    "geo_show_lithology": True,
+    "geo_show_lithology": False,
     "geo_show_drillholes": True,
     "geo_show_domains": False,
     "geo_slice_enabled": False,
