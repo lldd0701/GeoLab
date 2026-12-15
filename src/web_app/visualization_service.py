@@ -78,7 +78,10 @@ class BlockScene:
 
     def __init__(self, service: ProjectService, run_id: str | None = None):
         self.service = service
-        self.run_id = run_id or service.latest_run("block_tables")
+        self.run_id = run_id or (
+            service.latest_block_run()
+            if hasattr(service, "latest_block_run")
+            else service.latest_run("block_tables"))
         self.mesh: pv.DataSet | None = None
         self.plotter = _make_plotter()
         self.on_change: Callable[[], None] = lambda: None

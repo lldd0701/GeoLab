@@ -50,6 +50,22 @@ class ProjectService:
     def block_runs(self) -> list[str]:
         return self.registry.runs_of("block_tables")
 
+    def latest_block_run(self, require_mesh: bool = True) -> str | None:
+        """最新的可用块体模型版本。
+
+        模型更新若被中断（服务被关闭等），会留下只有 parquet、
+        没有 block_model*.vtu 的半成品 run；把它当默认版本会让
+        三维视图显示"未生成"。因此默认跳过这类不完整版本。
+        """
+        runs = self.block_runs()
+        if not runs:
+            return None
+        if require_mesh:
+            for rid in reversed(runs):
+                if self.block_vtu_path(rid):
+                    return rid
+        return runs[-1]
+
     def blocks_frame(self, run_id: str | None = None) -> pd.DataFrame | None:
         run_id = run_id or self.latest_run("block_tables")
         if run_id is None:

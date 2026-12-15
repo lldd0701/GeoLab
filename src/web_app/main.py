@@ -139,7 +139,7 @@ def build_app(root: str | Path | None = None, server=None,
                                            ensure_ascii=False)
     block_runs = service.block_runs()
     state.block_run_ids = block_runs
-    state.block_run_id = block_runs[-1] if block_runs else ""
+    state.block_run_id = service.latest_block_run() or ""
     state.resource_run_ids = service.resource_runs()
 
     # ---- 三维场景（只读历史成果；钻孔场景支持 4.2 实时刷新）----
