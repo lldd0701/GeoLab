@@ -82,9 +82,9 @@ OREBIT_ALT_LABELS = {0.0: "硅化 SIL", 2.0: "绢云母 ARG", 3.0: "青盘岩 PR
                      4.0: "新鲜 FRESH"}
 OREBIT_MODES = {
     "lith": {"field": "lith_class", "labels": OREBIT_LITH_LABELS,
-             "cmap": "viridis", "title": "岩性类别"},
+             "cmap": ["#8f4fd0", "#2f9fae", "#e8a83a"], "title": "岩性类别"},
     "alt": {"field": "alt_class", "labels": OREBIT_ALT_LABELS,
-            "cmap": "viridis", "title": "蚀变类别"},
+            "cmap": ["#c0c66b", "#4f9a5c", "#2f6f9f"], "title": "蚀变类别"},
     "au": {"field": "au_est", "labels": None, "cmap": "turbo",
            "title": "Au 品位 (g/t)"},
     "ag": {"field": "ag_est", "labels": None, "cmap": "turbo",
