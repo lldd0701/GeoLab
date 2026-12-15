@@ -22,19 +22,22 @@ FIELD_SYNONYMS: dict[str, set[str]] = {
     "hole_id": {
         "hole_id", "holeid", "hole", "dh_id", "dhid", "drillhole_id",
         "drillhole", "borehole_id", "borehole", "hole_no", "holeno",
-        "hole_number", "dhi d", "well_id", "wellname",
+        "hole_number", "dhi d", "well_id", "wellname", "bhid", "dh_name",
     },
     "x": {
         "x", "east", "easting", "x_east", "easting_m", "utme",
-        "collar_east", "east_m", "easting_x", "eastings",
+        "collar_east", "east_m", "easting_x", "eastings", "xcollar",
+        "collar_x", "east_collar",
     },
     "y": {
         "y", "north", "northing", "y_north", "northing_m", "utmn",
-        "collar_north", "north_m", "northing_y", "northings",
+        "collar_north", "north_m", "northing_y", "northings", "ycollar",
+        "collar_y", "north_collar",
     },
     "z": {
         "z", "elev", "elevation", "rl", "collar_elevation", "z_elev",
-        "collar_rl", "elevation_m", "elev_m", "collar_z",
+        "collar_rl", "elevation_m", "elev_m", "collar_z", "zcollar",
+        "collar_elev",
     },
     "total_depth": {
         "total_depth", "totaldepth", "depth", "td", "eoh", "final_depth",
@@ -42,12 +45,12 @@ FIELD_SYNONYMS: dict[str, set[str]] = {
     },
     "md": {
         "md", "depth_m", "measured_depth", "downhole_depth", "md_m",
-        "depth_down_hole", "dhm",
+        "depth_down_hole", "dhm", "at", "depth_at",
     },
-    "azimuth": {"azimuth", "azi", "azm", "bearing", "azimuth_deg"},
+    "azimuth": {"azimuth", "azi", "azm", "bearing", "azimuth_deg", "az"},
     "inclination": {
         "inclination", "incl", "dip_md", "inclination_deg", "inc_deg",
-        "dip_angle",
+        "dip_angle", "dip",
     },
     "from_depth": {
         "from_depth", "from", "from_m", "depth_from", "top_depth",
@@ -63,7 +66,8 @@ FIELD_SYNONYMS: dict[str, set[str]] = {
     },
     "lithology_description": {
         "lithology_description", "lith_desc", "description", "desc",
-        "rock_description", "lithology_desc",
+        "rock_description", "lithology_desc", "alt", "alteration",
+        "alteration_code", "alt_code",
     },
     "sample_id": {
         "sample_id", "sample", "sample_no", "sampleid", "sample_number",
@@ -158,10 +162,15 @@ def map_columns(header: list[str], file_type: str
     colmap: dict[str, str] = {}
     matched: dict[str, str] = {}
     used: set[str] = set()
-    # 第一轮：精确标准名
+    # 第一轮：精确标准名。
+    # 例外：survey 表中的 "dip" 是自水平面起算的倾角（Orebit 等惯例），
+    # 应映射到 inclination 而非 structure.dip；structure.dip 的精确名
+    # 仅在非 survey 文件中生效。
     for h in header:
         n = _norm(h)
         field = exact_names.get(n)
+        if field == "dip" and file_type == "survey":
+            field = None
         if field and field not in colmap:
             colmap[field] = h
             matched[field] = n

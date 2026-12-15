@@ -25,6 +25,8 @@ CRS_REGISTRY: dict[str, dict[str, str]] = {
     "EPSG:32649": {"name": "WGS 84 / UTM 49N", "axis": "metres", "unit": "metre"},
     "EPSG:32650": {"name": "WGS 84 / UTM 50N", "axis": "metres", "unit": "metre"},
     "EPSG:32651": {"name": "WGS 84 / UTM 51N", "axis": "metres", "unit": "metre"},
+    "EPSG:32748": {"name": "WGS 84 / UTM 48S（南半球，Orebit 合成数据集）",
+                   "axis": "metres", "unit": "metre"},
     "EPSG:3857": {"name": "Web Mercator", "axis": "metres", "unit": "metre"},
 }
 

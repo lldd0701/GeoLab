@@ -125,6 +125,35 @@ def test_map_columns_exact_name_first():
     assert colmap.get("lithology_code") == "lith"
 
 
+def test_detect_orebit_style_collar_and_litho():
+    """Orebit 01-Emas 风格列名：BHID/XCOLLAR/YCOLLAR/ZCOLLAR/TD。"""
+    ftype, colmap, missing = detect_file_type(
+        ["BHID", "XCOLLAR", "YCOLLAR", "ZCOLLAR", "TD"], "collar.csv")
+    assert ftype == "collar" and not missing
+    assert colmap["hole_id"] == "BHID"
+    assert colmap["x"] == "XCOLLAR" and colmap["z"] == "ZCOLLAR"
+    ftype, colmap, missing = detect_file_type(
+        ["BHID", "FROM", "TO", "LITH", "ALT"], "litho.csv")
+    assert ftype == "lithology" and not missing
+    assert colmap["lithology_code"] == "LITH"
+    assert colmap["lithology_description"] == "ALT"
+
+
+def test_detect_orebit_style_survey_dip_to_inclination():
+    """survey 表的 DIP 列必须映射到 inclination（自水平面起算），
+    而不是 structure.dip；structure 表不受影响。"""
+    ftype, colmap, missing = detect_file_type(
+        ["BHID", "AT", "AZ", "DIP"], "survey.csv")
+    assert ftype == "survey" and not missing
+    assert colmap["md"] == "AT" and colmap["azimuth"] == "AZ"
+    assert colmap["inclination"] == "DIP"
+    assert "dip" not in colmap
+    ftype, colmap, missing = detect_file_type(
+        ["hole_id", "md", "structure_type", "dip", "dip_direction"],
+        "struct.csv")
+    assert ftype == "structure" and colmap["dip"] == "dip"
+
+
 # --------------------------------------------------------------- 批次状态机
 def _incoming(tmp: Path) -> Path:
     p = tmp / "data" / "incoming"
