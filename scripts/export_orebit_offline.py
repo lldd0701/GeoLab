@@ -28,12 +28,18 @@ VENDOR_JS = ROOT / "outputs" / "offline" / "vendor" / "three.min.js"
 
 # ----------------------------------------------------------------- 颜色
 def turbo(t: np.ndarray) -> np.ndarray:
-    """简化 turbo 色带（0-1 → RGB 0-255）。"""
+    """品位色带（0-1 → RGB 0-255）。
+
+    不用 turbo 原色带：其低端接近黑蓝，在深色背景上把低品位块渲染成
+    "黑块"，看起来像未着色的散块。这里改用以蓝→青→琥珀→红的分段色带，
+    低端亮度足够。
+    """
     t = np.clip(np.asarray(t, dtype=float), 0.0, 1.0)
-    r = np.clip(1.5 - np.abs(4.0 * t - 3.0), 0, 1)
-    g = np.clip(1.5 - np.abs(4.0 * t - 2.0), 0, 1)
-    b = np.clip(1.5 - np.abs(4.0 * t - 1.0), 0, 1)
-    return (np.stack([r, g, b], axis=-1) * 255).astype(int)
+    stops = np.array([0.0, 0.35, 0.7, 1.0])
+    cols = np.array([[46, 104, 176], [40, 190, 220],
+                     [250, 190, 60], [232, 82, 60]], dtype=float)
+    out = np.stack([np.interp(t, stops, cols[:, i]) for i in range(3)], axis=-1)
+    return out.astype(int)
 
 
 # ------------------------------------------------------------- 几何导出
@@ -41,15 +47,29 @@ def mesh_payload(surf: pv.PolyData, center: np.ndarray,
                  scalars: np.ndarray | None = None,
                  color: str | None = None,
                  alpha: float = 1.0) -> dict:
-    """三角面片 → 非索引顶点数组（含每顶点颜色）。"""
-    tri = surf.triangulate()
+    """三角面片 → 非索引顶点数组（含每顶点颜色）。
+
+    `scalars` 必须与 `surf.points` 一一对应：若内部再 triangulate 一次，
+    pyvista 可能压缩/重排点号，颜色数组就会错位（表现为部分体素变黑）。
+    因此已全三角的面片直接使用，不重复三角化。
+    """
+    try:
+        is_tri = bool(surf.is_all_triangles)
+    except Exception:  # noqa: BLE001 —— 老版本 pyvista 无该属性
+        is_tri = False
+    tri = surf if is_tri else surf.triangulate()
     pts = np.asarray(tri.points, dtype=float) - center
     faces = np.asarray(tri.faces).reshape(-1, 4)[:, 1:]
     verts = pts[faces.reshape(-1)]          # (3T, 3)
 
     if scalars is not None:
+        if len(scalars) != len(tri.points):
+            raise ValueError(
+                f"scalars 长度 {len(scalars)} 与顶点数 {len(tri.points)} 不一致")
         rgb = turbo(scalars)
-        cols = np.repeat(rgb, 3, axis=0)
+        # 非索引顶点按面角展开：必须按 faces 索引取色，
+        # 不能 np.repeat（顶点数 ≠ 面角数，错位会让部分体素变黑）
+        cols = rgb[faces.reshape(-1)]
     else:
         rgb = np.array([int(color[i:i + 2], 16) for i in (1, 3, 5)])
         cols = np.tile(rgb, (len(verts), 1))
@@ -137,13 +157,13 @@ def build(run_id: str | None, out_dir: Path) -> Path:
         mask = np.isfinite(au) & (au >= cut)
         sub = grid.extract_cells(np.where(mask)[0])
         sub = sub.cell_data_to_point_data()
-        surf = sub.extract_surface()
+        surf = sub.extract_surface().triangulate()
         vals = np.asarray(surf.point_data["au_est"], dtype=float)
         ok = np.isfinite(vals)
         vals = np.where(ok, (vals - cut) / max(hi - cut, 1e-9), 0.0)
-        # 默认关闭：估值记录的坐标与矿脉单元不完全对应，见 REPORT 说明
-        add("au", f"Au 品位估值 ≥ {cut:g} g/t（{int(mask.sum())} 单元，坐标待核）",
-            mesh_payload(surf, center, scalars=vals), "#ff5c39", on=False)
+        # 默认开启：607 个估值点与矿脉实体单元逐点重合（<1e-6 m）
+        add("au", f"Au 品位估值 ≥ {cut:g} g/t（{int(mask.sum())} 单元）",
+            mesh_payload(surf, center, scalars=vals), "#ff5c39")
 
     ag = grades.get("Ag")
     if ag is not None and np.isfinite(ag).any():
@@ -153,17 +173,19 @@ def build(run_id: str | None, out_dir: Path) -> Path:
         if mask.any():
             sub = grid.extract_cells(np.where(mask)[0])
             sub = sub.cell_data_to_point_data()
-            surf = sub.extract_surface()
+            surf = sub.extract_surface().triangulate()
             vals = np.asarray(surf.point_data["ag_est"], dtype=float)
             ok = np.isfinite(vals)
             vals = np.where(ok, (vals - cut) / max(hi - cut, 1e-9), 0.0)
-            add("ag", f"Ag 品位估值 ≥ {cut:g} g/t（{int(mask.sum())} 单元，坐标待核）",
+            add("ag", f"Ag 品位估值 ≥ {cut:g} g/t（{int(mask.sum())} 单元）",
                 mesh_payload(surf, center, scalars=vals), "#58a6ff", on=False)
 
     surf_path = svc.orebit_vein_surface_path()
     if surf_path is not None:
         vs = pv.read(str(surf_path))
-        add("surface", "矿脉中线面 VTP",
+        # 中线面是局部 (u,v,0) 参考平面，拟合范围大于网格；裁剪到网格包围盒
+        vs = vs.clip_box(grid.bounds, invert=False)
+        add("surface", "矿脉中线面 VTP（裁剪至模型范围）",
             mesh_payload(vs, center, color="#8fbc8f", alpha=0.22), "#8fbc8f")
 
     # 钻孔轨迹
@@ -197,6 +219,7 @@ def build(run_id: str | None, out_dir: Path) -> Path:
         "run_id": run_id,
         "grid": str(grid_path.name),
         "n_cells": int(grid.n_cells),
+        "spacing": " × ".join(f"{v:.0f}" for v in grid.spacing),
         "dims": [int(d) for d in grid.dimensions],
         "center": [round(float(v), 1) for v in center],
         "bounds": [round(float(v), 1) for v in bounds],
@@ -243,7 +266,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   td{padding:1px 0;color:#c9d1d9}
   td:first-child{color:#8b949e;width:42%}
   #bar{height:11px;border-radius:3px;margin:5px 0 3px;
-    background:linear-gradient(90deg,#1b2a5e,#2b6cb0,#28a745,#ffd400,#ff5c39)}
+    background:linear-gradient(90deg,#2e68b0,#28bede,#fabe3c,#e8523c)}
   .rl{display:flex;justify-content:space-between;font-size:11px;color:#8b949e}
   button{width:100%;margin-top:10px;padding:5px;border-radius:5px;cursor:pointer;
     background:#21262d;color:#e6edf3;border:1px solid #30363d}
@@ -292,10 +315,10 @@ const size = Math.max(...M.extent);
 const target = new THREE.Vector3(0, 0, 0);
 let radius = size * 1.45, theta = -0.72, phi = 1.14;
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-const d1 = new THREE.DirectionalLight(0xffffff, 1.05); d1.position.set(1, -1.4, 1.6);
-const d2 = new THREE.DirectionalLight(0xffffff, 0.45); d2.position.set(-1.2, 0.9, -0.6);
-scene.add(d1, d2, new THREE.HemisphereLight(0xbfd4ff, 0x2b2118, 0.35));
+scene.add(new THREE.AmbientLight(0xffffff, 0.92));
+const d1 = new THREE.DirectionalLight(0xffffff, 0.62); d1.position.set(1, -1.4, 1.6);
+const d2 = new THREE.DirectionalLight(0xffffff, 0.28); d2.position.set(-1.2, 0.9, -0.6);
+scene.add(d1, d2, new THREE.HemisphereLight(0xbfd4ff, 0x2b2118, 0.22));
 
 function makeLayer(L) {
   const g = new THREE.BufferGeometry();
@@ -306,12 +329,20 @@ function makeLayer(L) {
     return new THREE.LineSegments(g, m);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(L.col, 3));
-  g.computeVertexNormals();
-  const m = new THREE.MeshPhongMaterial({
-    vertexColors: true, flatShading: true, shininess: 12,
-    transparent: (L.alpha ?? 1) < 1, opacity: L.alpha ?? 1,
-    side: THREE.DoubleSide, depthWrite: (L.alpha ?? 1) > 0.6});
-  return new THREE.Mesh(g, m);
+  // 体素面片来自 VTK extract_surface + triangulate，绕向不保证一致；
+  // 用 Phong + 自动法线会把一半立方体渲染成黑块。这里改为非光照材质，
+  // 颜色即数据，另加几何描边保留三维轮廓。
+  const a = L.alpha ?? 1;
+  const m = new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: a < 1, opacity: a,
+    side: THREE.DoubleSide, depthWrite: a > 0.6});
+  const mesh = new THREE.Mesh(g, m);
+  try {
+    const eg = new THREE.EdgesGeometry(g, 24);
+    mesh.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({
+      color: 0x0b0d10, transparent: true, opacity: 0.5})));
+  } catch (e) { /* 描边失败不影响主体 */ }
+  return mesh;
 }
 
 const layersEl = document.getElementById('layers');
@@ -336,6 +367,7 @@ scene.add(new THREE.Box3Helper(box, 0x2a3441));
 const metaEl = document.getElementById('meta');
 [
   ['网格单元', M.n_cells.toLocaleString()],
+  ['单元尺寸 (m)', M.spacing || '—'],
   ['网格尺寸', M.dims.join(' × ')],
   ['范围 (m)', M.extent.join(' × ')],
   ['Au 估值', M.au_range ? M.au_range[0] + ' – ' + M.au_range[1] + ' g/t' : '—'],

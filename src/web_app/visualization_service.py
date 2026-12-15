@@ -66,9 +66,9 @@ OREBIT_MODES = {
              "cmap": "viridis", "title": "岩性类别"},
     "alt": {"field": "alt_class", "labels": OREBIT_ALT_LABELS,
             "cmap": "viridis", "title": "蚀变类别"},
-    "au": {"field": "au_est", "labels": None, "cmap": "inferno",
+    "au": {"field": "au_est", "labels": None, "cmap": "turbo",
            "title": "Au 品位 (g/t)"},
-    "ag": {"field": "ag_est", "labels": None, "cmap": "inferno",
+    "ag": {"field": "ag_est", "labels": None, "cmap": "turbo",
            "title": "Ag 品位 (g/t)"},
 }
 
@@ -267,6 +267,8 @@ class GeoScene:
         self._orebit_actor = "orebit_grid"
         self._vein_actor = "vein_surface"
         self._orebit_slice_actor = "orebit_slice"
+        self._orebit_box_actor = "orebit_box"
+        self._orebit_vis: pv.DataSet | None = None
         self._orebit_mode: str = "lith"
         vti = service.geological_grid_path()
         if vti is not None:
@@ -276,6 +278,8 @@ class GeoScene:
                 self.grid = None
         self._load_orebit()
         self._rebuild()
+        # 初始相机必须对准验收网格（UTM 坐标，与本地 demo 网格不同坐标系）
+        self.reset_camera()
 
     def _load_orebit(self) -> None:
         """加载 Orebit 验收网格 / 中线面 / 品位估值（缺失时保持 None）。"""
@@ -299,7 +303,12 @@ class GeoScene:
         surf_path = self.service.orebit_vein_surface_path()
         if surf_path is not None:
             try:
-                self.vein_surf = pv.read(str(surf_path))
+                surf = pv.read(str(surf_path))
+                # 中线面是局部 (u,v,0) 参考平面，拟合范围大于模型网格；
+                # 裁剪到网格包围盒，避免显示成穿出模型的"巨墙"。
+                if self.orebit_grid is not None:
+                    surf = surf.clip_box(self.orebit_grid.bounds, invert=False)
+                self.vein_surf = surf
             except Exception:
                 self.vein_surf = None
         if self.orebit_grid is not None and cKDTree is not None:
@@ -380,7 +389,7 @@ class GeoScene:
     def _rebuild(self) -> None:
         for name in (self._lith_actor, self._hole_actor, self._slice_actor,
                      self._orebit_actor, self._vein_actor,
-                     self._orebit_slice_actor):
+                     self._orebit_slice_actor, self._orebit_box_actor):
             self.plotter.remove_actor(name)
         if self.grid is not None:
             lith = _field_values(self.grid, "lith_id")
@@ -401,35 +410,68 @@ class GeoScene:
     def _orebit_mode_spec(self) -> dict[str, Any]:
         return OREBIT_MODES.get(self._orebit_mode, OREBIT_MODES["lith"])
 
+    def _orebit_cells(self) -> pv.DataSet | None:
+        """只取矿脉实体单元（VN/STK/BX），不画整块 71,921 单元的包围盒。
+
+        整块 ImageData 直接 add_mesh 会渲染成一个不透明的大盒子，把内部
+        矿脉单元全部遮住——网页上最初看不到矿脉就是这个原因之一。
+        """
+        if self.orebit_grid is None:
+            return None
+        if self._orebit_vis is None:
+            lith = _field_values(self.orebit_grid, "lith_class")
+            mask = np.isin(lith, (1.0, 2.0, 4.0))
+            self._orebit_vis = (
+                self.orebit_grid.extract_cells(np.where(mask)[0])
+                if mask.any() else self.orebit_grid)
+        return self._orebit_vis
+
     def _rebuild_orebit(self) -> None:
         self.plotter.remove_actor(self._orebit_actor)
         self.plotter.remove_actor(self._vein_actor)
         self.plotter.remove_actor(self._orebit_slice_actor)
-        if self.orebit_grid is not None:
+        self.plotter.remove_actor(self._orebit_box_actor)
+        sub = self._orebit_cells()
+        if sub is not None:
             spec = self._orebit_mode_spec()
             field = spec["field"]
-            if field in self.orebit_grid.cell_data:
+            data = sub
+            clim = None
+            if field in sub.cell_data and spec["labels"] is None:
+                # 品位模式：只画有估值的单元，并按实际值域设色标
+                vals = _field_values(sub, field)
+                ok = np.isfinite(vals)
+                if ok.any():
+                    data = sub.extract_cells(np.where(ok)[0])
+                    clim = (float(np.nanmin(vals)), float(np.nanmax(vals)))
+            if field in sub.cell_data:
                 kwargs: dict[str, Any] = {
                     "name": self._orebit_actor, "scalars": field,
-                    "cmap": spec["cmap"], "show_edges": False,
+                    "cmap": spec["cmap"], "show_edges": True,
+                    "edge_color": "#2b2f38",
                     "scalar_bar_args": {"title": spec["title"]},
                 }
+                if clim is not None:
+                    kwargs["clim"] = clim
                 if spec["labels"] is not None:
-                    vals = _field_values(self.orebit_grid, field)
+                    vals = _field_values(data, field)
                     ann = {float(i): spec["labels"].get(float(i), f"{int(i)}")
                            for i in np.unique(vals) if np.isfinite(float(i))}
                     kwargs["annotations"] = ann
-                else:
-                    kwargs["nan_opacity"] = 0.0
                 try:
-                    self.plotter.add_mesh(self.orebit_grid, **kwargs)
+                    self.plotter.add_mesh(data, **kwargs)
                 except Exception:  # noqa: BLE001 —— 参数兼容回退
-                    kwargs.pop("nan_opacity", None)
-                    self.plotter.add_mesh(self.orebit_grid, **kwargs)
+                    kwargs.pop("clim", None)
+                    self.plotter.add_mesh(data, **kwargs)
+            self.plotter.add_mesh(self.orebit_grid.outline(),
+                                  name=self._orebit_box_actor,
+                                  color="#3b414d", line_width=2, style="wireframe")
         if self.vein_surf is not None:
+            # 参考面只做"脉走向"提示；品位视图下进一步压淡，避免遮挡体素
+            op = 0.18 if self._orebit_mode_spec()["labels"] is None else 0.32
             self.plotter.add_mesh(self.vein_surf, name=self._vein_actor,
-                                  color="#8fbc8f", opacity=0.85,
-                                  show_edges=True, edge_color="#2e4d2e")
+                                  color="#8fbc8f", opacity=op,
+                                  show_edges=False)
 
     def set_orebit_mode(self, mode: str) -> None:
         if mode not in OREBIT_MODES:

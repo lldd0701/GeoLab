@@ -473,7 +473,13 @@ def grid_extent() -> list[float]:
 
 
 def cell_centers(extent: list[float], resolution: tuple) -> np.ndarray:
-    """网格单元中心（spacing = span/resolution）。"""
+    """网格单元中心（spacing = span/resolution）。
+
+    返回顺序必须与 VTK ImageData 的单元编号一致：**i（x）最快**，
+    然后 j（y），最后 k（z）。用 meshgrid(indexing="ij") 的 C 序 ravel
+    得到的是 k 最快，直接写进 cell_data 会把场数据整体错位（表现为
+    矿脉单元散成一片）。因此这里用 order="F" 展平。
+    """
     dx = (extent[1] - extent[0]) / resolution[0]
     dy = (extent[3] - extent[2]) / resolution[1]
     dz = (extent[5] - extent[4]) / resolution[2]
@@ -481,7 +487,8 @@ def cell_centers(extent: list[float], resolution: tuple) -> np.ndarray:
     ys = extent[2] + (np.arange(resolution[1]) + 0.5) * dy
     zs = extent[4] + (np.arange(resolution[2]) + 0.5) * dz
     gx, gy, gz = np.meshgrid(xs, ys, zs, indexing="ij")
-    return np.stack([gx.ravel(), gy.ravel(), gz.ravel()], axis=1)
+    return np.stack([gx.ravel(order="F"), gy.ravel(order="F"),
+                     gz.ravel(order="F")], axis=1)
 
 
 # ------------------------------------------------------------ 第三/四步：网格分类
