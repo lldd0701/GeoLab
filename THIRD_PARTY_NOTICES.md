@@ -22,5 +22,17 @@ License-Expression / License / Trove Classifier 字段与 PyPI 官方元数据�
 5. 其余依赖为 MIT / BSD 系 / Apache-2.0 / PSF / MPL-2.0 等宽松许可证；
    **无 GPL / AGPL 组件**。
 
+## GeoLab Frontend 2.0（浏览器前端 npm 依赖，锁定于 `frontend/package-lock.json`）
+
+- `react` / `react-dom`（19.3.1，MIT）、`three`（0.188.0，MIT）、`zustand`（5.1.1，MIT）
+  —— 仅通过 npm 包依赖调用，未复制源码。
+- `lucide-react`（1.98.0，**ISC**）—— 矢量图标。
+- 开发构建依赖：`vite`（MIT）、`@vitejs/plugin-react`（MIT）、`vitest`（MIT）、
+  `typescript`（Apache-2.0）。
+- 前端同样**不含 GPL / AGPL 代码**。成熟地质软件 PZero（AGPL-3.0）、Loop3D GUI（LGPL-3.0）、
+  geomodelatorgui（GPL-3.0-only）仅作信息架构与交互模式参考（见
+  `docs/architecture/frontend_2_reference_analysis.md`），未引入、链接或复制其源代码与界面资源。
+- Python 适配层使用项目已有的 `aiohttp`（Apache-2.0），未新增 Python 依赖。
+
 本项目自身暂未附加 LICENSE 文件（等待许可证与知识产权审查完成）；
 各组件完整许可证文本以其上游仓库及发行包内 LICENSE 文件为准。

@@ -93,7 +93,9 @@ class ProjectService:
         return self._frames[key]
 
     def block_vtu_path(self, run_id: str | None = None) -> Path | None:
-        run_id = run_id or self.latest_run("block_tables")
+        # 未指定版本时优先取“最新且含 VTU 网格”的完整版本，避免半成品 run 覆盖默认版本
+        if not run_id:
+            run_id = self.latest_block_run(require_mesh=True)
         if run_id is None:
             return None
         d = self.root / "data" / "processed" / "block_models" / run_id

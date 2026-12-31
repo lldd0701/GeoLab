@@ -678,3 +678,52 @@ VTK `ImageData` 的单元编号是 **i 最快**。`img.cell_data["lith_class"] =
 验收指标与修复前逐项一致（命中 101/103、Au LOOCV MAE 4.43、holdout-20
 MAE 5.02），证明修复只纠正空间索引、不改动任何算法结果；旧 run 保留。
 网页三维与离线 HTML 的岩性/蚀变/距脉场自此与钻孔交切位置对齐。
+
+
+## ADR-015：GeoLab Frontend 2.0 采用 React/Three.js 主前端 + Python aiohttp 适配层渐进迁移（采纳，2026-12-31）
+
+**背景**：原工作台（Trame + PyVista）呈管理后台形态，三维视图与面板耦合在服务端
+状态机中，块体与钻孔交互卡顿、跨页联动受限，且多上下文（UTM 48S 金银脉、局部斑岩
+Mo 块体、EPSG:4547 新孔区）共用相机时坐标尺度不一致。用户要求重构为 ParaView / PZero
+风格的专业三维建模工作台，同时**不重新开发地质算法**、保留 16 个 AI 工具、历史模型与
+历史资源评价结果，兼容 Intel Iris Xe 核显与 1920×1080 / 1440×900 分辨率。
+
+**决策**：
+
+1. **主前端独立为 React 19 + TypeScript + Vite + Three.js + Zustand**（`frontend/`），
+   生产构建产物由后端静态托管，入口统一为 `http://127.0.0.1:8765`（`start_geolab.bat`）。
+   旧 Trame 工作台完整保留在 `http://127.0.0.1:8766`（`start_geolab_trame.bat`）。
+2. **Python 侧新增零依赖 `aiohttp` API 适配层**（`src/web_app/api_server.py` +
+   `data_provider.py` + 纯 numpy/struct `mesh_export.py`），复用 `ProjectService`、
+   `IngestionService`、`ModelUpdateService`、`ToolRegistry` 与 `AssistantService`。
+   所有计算仍走既有 Python 引擎；PyVista/VTK 用于网格处理与 GLB 转换，不进入浏览器热路径。
+3. **统一单 ThreeScene 实例 + 三 Scene Context（`render_origin` 渲染偏移）**：
+   7 个工作区共享一个 WebGL 上下文，切换工作区只切换图层与过滤参数；激活上下文互斥切换
+   （`emas01` / `local-mo` / `dh-epsg4547`），渲染只用 `local = world - render_origin` 局部
+   坐标，HUD/Inspector 仍显示原始坐标；上下文切换且渲染原点就绪后自动重新对焦包围盒。
+4. **块体二进制协议 + 单 InstancedMesh**：每块 24 个 float32（96B，`stride=24`）传输位置、
+   尺寸、层级、Domain、五元素品位、方差与吨位，`block_ids` 独立列表映射 `instanceId`；
+   块体默认 `opacity=1.0`（禁用深度写入关闭的半透明模式）避免八叉树相邻块内部面穿插条纹。
+5. **AI 场景指令桥与同步消费顺序**：后端将 `tool_log` 增量映射为 `scene_directives`
+   通过 `/ai/status` 增量下发；前端带防重入锁轮询，并在同一事件循环内**顺序同步**执行
+   指令队列，禁止用延迟 `setTimeout` 修改 `context`（实测会导致后一条指令上下文被旧定时器覆盖）。
+   写工具继续要求确认（未确认返回 HTTP 409 / AI `pending`），API Key 仅由后端 `.env`/环境变量读取，
+   Provider 配置接口白名单忽略 `api_key` 字段。
+6. **未聚焦窗口 RAF 看门狗与 GPU 同步压测**：增加 40ms `setInterval` 看门狗（间隔 >110ms 时
+   兜底执行 `tick`）防止后台/无头 Chrome 冻结画面；`benchmarkFrames` 每帧调用 `gl.readPixels`
+   强制 GPU 同步，避免 ANGLE D3D11 异步命令提交虚高帧率。压测数据仅在内存平铺真实块体模板，
+   不写入磁盘模型。
+7. **许可证边界**：只借鉴 PZero（AGPL-3.0）、Loop3D GUI（LGPL-3.0）、geomodelatorgui
+   （GPL-3.0-only）的信息架构与交互模式，严禁复制其代码或样式；ParaView（BSD-3-Clause）
+   仅借鉴布局模式。前端运行时依赖许可证：react/three/zustand（MIT）、lucide-react（ISC）。
+8. **配色与 Cut-off 展示修正**：品位色标采用 Google Turbo 官方 256 色查找表抽样的 33 控制点
+   插值，CSS 图例使用 `linear-gradient(to top, ...)` 正向递增位置（规避 reverse 后百分比
+   非递增被 CSS 规范钳制为纯色的缺陷）；当历史 Cut-off 配置全部低于当前块体品位下限时，
+   品位-吨位展示曲线改用块体自身分位区间 Cut-off（只改显示聚合，不触碰历史资源评价文件）。
+
+**后果**：
+- 界面由后台卡片式升级为顶栏 + 7 工作区 strip + 左项目树 + 中央 Three.js 视口 + 右 Inspector/AI
+  + 底部可调高分析区的专业三维工作台，支持深/浅双主题。
+- 后端算法、16 个 AI 工具、历史模型版本与历史资源评价结果全部原样保留。
+- 新增前端 9 项 Vitest 单元测试与后端 8 项 API 集成测试；README、架构文档与本 ADR 同步更新。
+  详见 `docs/architecture/frontend_2_architecture.md` 与 `docs/architecture/frontend_2_reference_analysis.md`。

@@ -5,11 +5,13 @@
 以 GemPy V3（NumPy 后端）为建模引擎、PyVista + VTK 为三维可视化栈、Blender
 为高阶渲染出口，面向地质建模、矿体圈定与资源评估工作流的工程化实现。
 
-> **状态**：Phase 4.3 已完成——AI 地质建模助手（自然语言对话调用全部已有
-> 地质建模 / 钻孔管理 / 块体估值 / 资源评价能力，OpenAI 兼容 Model Provider
-> 适配器，支持 Kimi / DeepSeek / GLM / 豆包，API Key 仅存本地环境变量）。
-> 工作台通过 Chrome / Edge 本地访问（仅 127.0.0.1:8765），Phase 1 至
-> Phase 4.3 全部完成。本仓库不包含任何真实地质数据。
+> **状态**：**GeoLab Frontend 2.0 专业三维地质建模工作台**已完成——React 19 + TypeScript +
+> Vite + Three.js + Zustand 主前端 + Python `aiohttp` API 适配层（ParView/PZero 风格四区布局，
+> 7 个工作区共用单一 Three.js 渲染器，InstancedMesh 块体实例化渲染，16 个 AI 工具联动三维场景）。
+> 默认入口 `http://127.0.0.1:8765`（`start_geolab.bat`）；原 Trame 工作台完整保留在
+> `http://127.0.0.1:8766`（`start_geolab_trame.bat`）。后端 GemPy / GSTools / PyKrige /
+> PyVista 计算引擎、QA/QC 流程、历史模型版本与历史资源评价结果全部保持不变。
+> API Key 仅存本地环境变量或 `.env`。本仓库不包含任何真实地质数据。
 
 ## 开发历程
 
@@ -30,6 +32,8 @@
 | Phase 4.1 | 浏览器地质建模工作台（Trame + PyVista，本地 Web，3C–3H 成果整合与 AI 工具注册表） | ✅ 完成 |
 | Phase 4.2 | 实时钻孔数据接入与模型更新（CSV 上传 + 目录监控、QA/QC 审核入库、模型更新链） | ✅ 完成 |
 | Phase 4.3 | AI 地质建模助手（自然语言对话调用 16 个注册工具，OpenAI 兼容 Provider，确认/异步/持久化） | ✅ 完成 |
+| Phase 5 | Orebit 01-Emas 浅成金银脉公开数据集全流程验收（ADR-014） | ✅ 完成 |
+| Frontend 2.0 | 专业三维建模工作台重构（React + TypeScript + Vite + Three.js + Zustand + aiohttp 适配层，ADR-015） | ✅ 完成 |
 
 Phase 3C 关键记录：PyVista 0.49.3 / VTK 9.7.2；19 项自动化测试通过；
 模型报告 `outputs/reports/phase3c_demo_report.md`；决策记录 ADR-003。
@@ -212,6 +216,113 @@ lith/alt/dist 三个场在 VTI 内整体错位（矿脉单元三维展布 91 m�
 品位着色改用 turbo 并只画有估值的单元。离线单文件查看器同步修正
 体素颜色（按面角索引取色，原先 Au 体素一半变黑）、加描边与单元尺寸
 
+Phase Frontend 2.0 关键记录（专业三维建模工作台重构）：详见下方专章、
+决策记录 ADR-015、架构说明 `docs/architecture/frontend_2_architecture.md`、
+参考调研与许可证核查 `docs/architecture/frontend_2_reference_analysis.md`。
+
+## GeoLab Frontend 2.0（当前默认主界面）
+
+将原管理后台式 Trame 界面重构为 ParaView / PZero 风格的专业三维地质建模工作台：
+**React 19 + TypeScript + Vite + Three.js + Zustand** 主前端 + Python **`aiohttp`** API
+适配层（零新增 Python 依赖，复用既有 `ProjectService` / `IngestionService` /
+`ModelUpdateService` / `ToolRegistry` / `AssistantService`，不重新实现任何地质算法）。
+原 Trame 工作台完整保留在 `127.0.0.1:8766` 作为兼容入口。
+
+### 启动方式（仅监听本机 127.0.0.1）
+
+```powershell
+# 方式 1（推荐）：一键启动 GeoLab 2.0 主工作台（若缺 frontend/dist 自动 npm ci + npm run build）
+start_geolab.bat
+# 浏览器访问：http://127.0.0.1:8765
+
+# 手动启动主工作台（已存在 frontend/dist 时）
+.\.venv\Scripts\python.exe -m src.web_app.api_server --host 127.0.0.1 --port 8765 --root .
+
+# 旧 Trame 兼容工作台（Phase 4.1–4.3 原界面，保留全部旧页面功能）
+start_geolab_trame.bat
+# 浏览器访问：http://127.0.0.1:8766
+```
+
+前端源码开发模式：
+
+```powershell
+cd frontend
+npm ci
+npm run dev      # Vite 开发服务器（/api 代理至 127.0.0.1:8765）
+npm test         # Vitest 单元测试（9 项）
+npm run build    # tsc --noEmit && vite build（生产包输出 frontend/dist）
+```
+
+### 主界面与工作区
+
+- **布局**：顶栏（项目 / 模型版本 / 撤销重做 / 保存 / 数据导入 / 模型重算 / AI Assistant /
+  设置）+ 7 工作区 strip + 左 Project Explorer（图层树、显隐、颜色、不透明度、右键菜单、
+  模型版本）+ 中央 Three.js 3D 视口 + 右 Properties Inspector（图层 / 钻孔 / 块体 / 选集）
+  + 底部可折叠可拖拽调高 Analysis Workspace（9 个分析 Tab）。支持深色 / 浅色主题，
+  适配 1920×1080 与 1440×900。
+- **7 个工作区**：Project Dashboard、Geological Modeling、Drillhole Explorer、Block Model、
+  Resource Evaluation、Data Management、AI Assistant。**所有工作区共享单一 Three.js
+  渲染器实例**，切换页面只切图层与过滤条件，不重复创建 WebGL 上下文。
+- **三维图层**：钻孔轨迹（岩性着色 / 选中光环高亮）、地层与矿脉实体（GLB）、角砾岩与
+  蚀变/网脉壳体、矿化域壳体、块体模型（父块 / 子块 / 混合显示、Mo/Cu/Re/Au/Ag/密度/吨位/
+  克里金方差切换、品位范围过滤、框选多选、单击查询、水平/垂直剖切、模型版本对比）。
+- **坐标与 CRS 契约**：三个互斥 Scene Context（`emas01` EPSG:32748、`local-mo` 模型局部坐标、
+  `dh-epsg4547` EPSG:4547），渲染只用 `local = world - render_origin` 局部偏移，不改原始坐标，
+  HUD/属性表仍显示真实世界坐标与 CRS。
+- **AI 联动三维**：右侧 AI 面板保留 Provider Adapter（OpenAI 兼容 Kimi/DeepSeek/GLM/豆包，
+  API Key 仅后端 `.env`/环境变量读取）与 16 个注册工具；执行结果通过 `scene_directives`
+  直接驱动 Three.js（自动切上下文、定位钻孔并高亮、应用块体品位过滤、显示图层、打开剖切与
+  统计面板）。导入、轨迹重建、模型重算等写操作仍需人工确认（未确认返回 409 / `pending`）。
+- **性能设计**：块体使用单 `InstancedMesh` + 24 float32 步长二进制协议（业务属性不塞进 GLB，
+  通过 API 按需读取），默认 `opacity=1.0` 实体块避免条纹穿插；颜色字段过滤在 TypedArray 中完成；
+  支持超 10 万实例的平铺压测与视口相机信息实时显示（FPS / drawCalls / triangles / 实例数）。
+
+### 真实数据与 GPU 压测验证
+
+- **真实模型数据加载**：默认加载最新块体 run `G2-20261214-214940-074325`（6,660 块，
+  父块 3,620 / 子块 3,040，`block_id` 前缀 `G2-DEMO-P...`）与 Orebit 01-Emas 103 孔 /
+  20,187 m 进尺 / 3.52 m 平均脉厚模型，以及 DH-001..DH-004 钻孔区。历史模型与历史资源评价
+  结果未做任何覆盖或修改。
+- **测试环境**：Intel i7-1165G7 / 16 GB RAM / **Intel Iris Xe** 核显（WebGL2 硬件渲染器：
+  `ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 ...)`），
+  Chrome 实机 1920×1080，`gl.readPixels` 每帧 GPU 同步测得的吞吐帧率（非异步命令入队虚高值）：
+
+| 块体实例数 | 三角形数 | Draw Calls | GPU 同步帧率 (FPS) | 平均耗时 (ms/帧) | CPU 提交耗时 (ms) |
+|---|---|---|---|---|---|
+| 6,660（真实块体模型） | 79,950 | 8 | 169.9 | 5.88 | ~3.8 |
+| 10,000（压测平铺） | 120,030 | 8 | 160.1 | 6.24 | ~3.6 |
+| 50,000（压测平铺） | 600,030 | 8 | 150.0 | 6.67 | ~3.3 |
+| 100,000（压测平铺） | 1,200,030 | 8 | 122.3 | 8.18 | ~3.2 |
+
+> 说明：压测平铺仅在服务端内存中复制真实块体模板返回，不写入任何模型文件；若 Chrome 窗口
+> 处于失焦后台状态，浏览器级 RAF 节流会把连续动画 FPS 压到 1–2（但单次 CPU 渲染提交仍仅约
+> 3 ms），故表中指标以 GPU 同步吞吐帧率 `benchmarkFrames` 为准。详细方法与原始 JSON 见
+> `docs/architecture/frontend_2_architecture.md` 第 5 节与 `scripts/verify_frontend2_browser.py`。
+
+### 新旧界面对比与验收截图
+
+![新旧界面对比](docs/screenshots/frontend2/00_新旧界面对比_旧Trame_vs_Frontend2.png)
+
+| 场景 | 截图 |
+|---|---|
+| 首页完整界面（项目总览 1920×1080） | `docs/screenshots/frontend2/01_首页_项目总览_1920x1080.png` |
+| 三维地质模型（金色石英脉 + 蚀变分带 + 103 钻孔） | `docs/screenshots/frontend2/02_三维地质模型_矿脉蚀变与钻孔_1920x1080.png` |
+| Block Model（Mo 品位 Turbo 着色 + 数据表 / 父子块） | `docs/screenshots/frontend2/03_块体模型_Mo品位与数据表_1920x1080.png` |
+| 钻孔查询 DH-003（轨迹高亮 + 岩性柱 + 五元素化验与曲线） | `docs/screenshots/frontend2/04_钻孔查询_DH003_轨迹岩性与化验_1920x1080.png` |
+| AI 联动（场景 A 定位 DH-003 / 场景 B 过滤 Mo 块体 / 写确认保护） | `docs/screenshots/frontend2/05_AI助手联动_DH003地质查询_1920x1080.png`、`06_AI助手联动_Mo品位块体过滤_1920x1080.png`、`07_AI写操作确认保护_取消执行_1920x1080.png` |
+| 资源评价 / 数据管理 QA-QC / 模型任务 / 浅色主题 / 1440×900 / 10 万压测 | `docs/screenshots/frontend2/` 下 `08`–`13` 同名文件 |
+| 交互演示动图（43 帧，720×450） | `docs/screenshots/frontend2/GeoLab_Frontend2_交互演示.gif` |
+
+### 测试与依赖锁定（Frontend 2.0）
+
+- 全量 Python 测试：`pytest tests/ -q` **415 passed**（新增 `tests/test_frontend_api.py` 8 项
+  API 集成测试，并更新启动脚本契约测试）；`pip check` 输出 `No broken requirements found.`。
+- 前端单元测试：`cd frontend && npm test` **9 passed**（Vitest 覆盖二进制协议、块体过滤、
+  Turbo 色标与 CSS 单调性、撤销重做、AI 指令上下文顺序）。
+- **零新增 Python 依赖**（适配层使用既有 `aiohttp`），故 Python 锁文件
+  `requirements-phase4.3-lock.txt` 保持不变；前端依赖精确锁定于已入库的
+  `frontend/package-lock.json`（`npm ci` 严格按锁文件安装）。
+
 ## 特性
 
 - 16 个平级业务模块（数据引擎、坐标引擎、钻孔引擎、QAQC、地质引擎、域划分、
@@ -252,15 +363,13 @@ lith/alt/dist 三个场在 VTI 内整体错位（矿脉单元三维展布 91 m�
 - 资源引擎：密度赋值（口径/统计/异常标记/NULL 纪律）、吨位与金属量
   （active leaf + 混合域分域 + 单位公式）、多边界品位分析（两种选矿口径 +
   品位-吨位曲线）、资源分类证据（九类证据 + 人工确认，不自动分类）
-- 依赖锁定：完整精确版本（Python 3.12.10，见 `requirements-phase4.3-lock.txt`）
+- 依赖锁定：Python 完整精确版本（`requirements-phase4.3-lock.txt`）+ 前端 npm 精确锁定
+  （`frontend/package-lock.json`）
 - AI 地质建模助手：OpenAI 兼容 Model Provider（Kimi / DeepSeek / GLM / 豆包 /
   OpenAI / mock），16 个固定工具接口（参数 Schema + 输入验证），确认-取消机制、
-  异步任务查询/取消、执行记录持久化、对话中三维展示与跨页定位
-- 自动化测试：402 项（VTK/PyVista 冒烟 9 + GemPy 模型 10 + 数据模型 9 + 坐标 5 +
-  QA/QC 11 + 轨迹 10 + 域 14 + 组合 26 + 统计 14 + 空间统计 14 + 去丛集 10 +
-  变异函数 22 + 邻域 15 + 克里金 17 + 交叉验证 18 + 块模型引擎 26 + 域编码 21 +
-  块协方差 21 + 块克里金 26 + 资源评价 25 + 数据接入 16 + 模型更新服务 9 +
-  Web 集成 16 + AI 助手 38）
+  异步任务查询/取消、执行记录持久化、对话中三维展示与 Three.js 场景指令联动
+- 自动化测试：Python 全量 **415 项通过**（含 Phase 4.x 全部测试、Orebit Phase 5 3 项、
+  Frontend 2.0 API 集成测试 8 项）+ 前端 Vitest **9 项通过** + `pip check` 无破损依赖
 - 离屏渲染支持：无 GPU 亦可生成测试渲染图
 
 ## 目录结构
@@ -268,7 +377,8 @@ lith/alt/dist 三个场在 VTI 内整体错位（矿脉单元三维展布 91 m�
 ```
 config/        配置（模式、坐标注册表、算法配置、验证规则）
 data/          本地数据（不进入版本库）
-src/           16 个平级业务模块
+src/           16 个平级业务模块 + web_app（api_server/data_provider/mesh_export 适配层）
+frontend/      GeoLab 2.0 前端（React + TypeScript + Vite + Three.js + Zustand，含锁文件）
 tests/         自动化测试
 docs/          架构决策（ADR）、数据字典、算法规格、许可证记录
 outputs/       模型、网格、剖面、渲染、报告（不进入版本库）
@@ -317,9 +427,12 @@ python src\run_engine\phase3g2_pipeline.py
 #     → 分类证据 → 三维展示；不计算储量、不自动分类）
 python src\run_engine\phase3h_pipeline.py
 
-# 12. Phase 4.1 Web 工作台（仅本机 127.0.0.1:8765；浏览器访问 3C–3H 全部成果）
+# 12. Web 工作台（仅本机 127.0.0.1；浏览器访问 3C–3H、4.2、4.3 与全部三维成果）
+#     默认主界面：GeoLab Frontend 2.0（React + Three.js），地址 http://127.0.0.1:8765
 start_geolab.bat
-# 或手动: .\.venv\Scripts\python.exe -m src.web_app.main --host 127.0.0.1 --port 8765
+# 或手动: .\.venv\Scripts\python.exe -m src.web_app.api_server --host 127.0.0.1 --port 8765 --root .
+# 旧 Trame 兼容工作台（http://127.0.0.1:8766）:
+# start_geolab_trame.bat
 
 # 13. Phase 4.2 实时数据接入演示（合成新孔 DH-003/DH-004 → QA/QC → 审核 → 轨迹）
 python scripts\demo_phase42.py
@@ -348,7 +461,10 @@ GSTools 为 LGPL-3.0（独立组件调用，无传播义务），最终许可证
 
 ## 文档
 
-- [架构决策记录](docs/architecture/architecture_decisions.md)
+- [Frontend 2.0 架构说明](docs/architecture/frontend_2_architecture.md)
+- [Frontend 2.0 参考项目分析与许可证核查](docs/architecture/frontend_2_reference_analysis.md)
+- [架构决策记录（含 ADR-015）](docs/architecture/architecture_decisions.md)
+- [旧 Trame 工作台说明（8766 兼容服务）](docs/architecture/web_workbench.md)
 - [第三方组件与许可证](THIRD_PARTY_NOTICES.md)
 - [贡献指南](CONTRIBUTING.md)
 - [安全策略](SECURITY.md)

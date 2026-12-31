@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Optional
 
 from web_app.ai.config import AIConfig
@@ -110,21 +111,33 @@ class MockProvider:
         (["对比", "compare", "更新前后", "新增、减少"],
          "compare_model_versions", {},
          "我来对比更新前后的块体模型。"),
+        (["剖面", "section"],
+         "generate_section", {"axis": "Y", "position": 500.0},
+         "我来生成块体模型剖切图。"),
         (["更新", "重算", "重建", "run model"],
          "run_model_update", {"task": "trajectory"},
          "模型更新属于重算操作，需要您确认后才会执行。"),
         (["qa/qc", "qaqc", "批次", "检查"],
          "run_qaqc", {},
          "我来检查最近的接入批次 QA/QC 状态。"),
-        (["dh-", "化验", "钻孔 dh"],
+        (["dh-", "ckr", "化验", "钻孔", "定位", "轨迹"],
          "query_drillhole", {"hole_id": "DH-001"},
-         "我来查询 DH-001 的样品与轨迹信息。"),
-        (["cutoff", "cut-off", "边界品位", "吨位品位"],
+         "我来查询该钻孔的样品、轨迹与化验信息。"),
+        (["cutoff", "cut-off", "边界品位", "吨位品位", "金属量", "资源量", "资源评价"],
          "run_resource_report", {},
          "我来汇总资源评价与边界品位曲线。"),
-        (["大于", "筛选", "filter", "0.1"],
+        (["大于", "小于", "超过", "低于", "筛选", "filter", "0.1"],
          "filter_blocks", {"element": "Mo", "min_grade": 0.1},
-         "我来筛选 Mo 品位大于 0.1% 的块体。"),
+         "我来按指定品位区间筛选块体。"),
+        (["矿化域", "地质模型", "地层界面", "地质体"],
+         "show_geological_model", {},
+         "我来展示三维地质模型。"),
+        (["块体模型", "显示块体", "着色"],
+         "show_block_model", {},
+         "我来展示块体模型。"),
+        (["品位统计", "描述统计", "统计"],
+         "run_grade_statistics", {},
+         "我来计算品位描述统计。"),
         (["进度", "状态", "status", "查询任务"],
          "query_run_status", {"kind": "model_update"},
          "我来查询最近的模型更新任务状态。"),
@@ -157,13 +170,64 @@ class MockProvider:
         lower = user_text.lower()
         for keywords, tool, args, intro in self.ROUTES:
             if any(k in lower for k in keywords):
+                params = self._extract_params(user_text, tool, dict(args))
                 self.step += 1
                 return {"content": intro, "finish_reason": "tool_calls",
                         "tool_calls": [{"id": f"mock-{self.step}",
-                                        "name": tool, "arguments": args}]}
+                                        "name": tool, "arguments": params}]}
         self.step += 1
         return {"content": self._fallback(user_text), "tool_calls": [],
                 "finish_reason": "stop"}
+
+    @staticmethod
+    def _extract_params(user_text: str, tool: str, args: dict) -> dict:
+        """从中文自然语言中提取孔号、元素、品位阈值、任务名等参数。"""
+        el_m = re.search(r"(?<![A-Za-z])(Mo|Cu|Re|Au|Ag)(?![A-Za-z])",
+                         user_text, flags=re.I)
+        el = el_m.group(1).capitalize() if el_m else None
+        if tool == "query_drillhole":
+            hm = re.search(r"\b((?:DH|CKR)[-_ ]?(\d+))\b", user_text, flags=re.I)
+            if hm:
+                prefix = "DH" if hm.group(1).upper().startswith("DH") else "CKR"
+                args["hole_id"] = f"{prefix}-{int(hm.group(2)):03d}"
+        elif tool == "filter_blocks":
+            if el:
+                args["element"] = el
+            gm = re.search(r"(?:大于|超过|>=?|大于等于)\s*(\d+(?:\.\d+)?)", user_text)
+            lm = re.search(r"(?:小于|低于|<=?)\s*(\d+(?:\.\d+)?)", user_text)
+            if gm:
+                args["min_grade"] = float(gm.group(1))
+            if lm:
+                args["max_grade"] = float(lm.group(1))
+        elif tool == "run_model_update":
+            t = "trajectory"
+            if "一键" in user_text or "全部" in user_text or "全流程" in user_text:
+                t = "chain"
+            elif "地质" in user_text and "结构" in user_text:
+                t = "geological_model"
+            elif "矿化域" in user_text or "矿体" in user_text:
+                t = "domains"
+            elif "估值" in user_text:
+                t = "grade_estimation"
+            elif "块体模型" in user_text and "轨迹" not in user_text:
+                t = "block_model"
+            args["task"] = t
+        elif tool == "generate_section":
+            axis = "Y"
+            if re.search(r"\bZ\b", user_text):
+                axis = "Z"
+            elif re.search(r"\bX\b", user_text):
+                axis = "X"
+            args["axis"] = axis
+            args["position"] = -250.0 if axis == "Z" else 500.0
+            pm = re.search(r"(?:位置|坐标|at)\s*(\d+(?:\.\d+)?)", user_text)
+            if pm:
+                args["position"] = float(pm.group(1))
+        elif tool == "show_block_model" and el:
+            args["color_by"] = f"grade_{el}"
+        elif tool == "export_analysis_report" and el:
+            args["element"] = el
+        return {k: v for k, v in args.items() if not k.startswith("_")}
 
     @staticmethod
     def _summary(user_text: str) -> str:

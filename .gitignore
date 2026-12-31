@@ -33,6 +33,10 @@ logs/
 .env
 .env.*
 
+# Frontend build artifacts & dependencies (lock file package-lock.json IS tracked)
+frontend/node_modules/
+frontend/dist/
+
 # OS junk
 Thumbs.db
 .DS_Store

@@ -1,4 +1,10 @@
-# GeoLab Web 工作台（Phase 4.1–4.3）
+# GeoLab Web 工作台（Phase 4.1–4.3，现作为 8766 兼容服务保留）
+
+> **注意（GeoLab Frontend 2.0 起）**：自 Frontend 2.0 重构后，`start_geolab.bat` 默认启动的是
+> 新 **React + Three.js 主工作台**（`http://127.0.0.1:8765`，说明见
+> [`frontend_2_architecture.md`](frontend_2_architecture.md)）。本文件描述的原 Trame + PyVista
+> 工作台仍完整保留，通过 `start_geolab_trame.bat` 在 `http://127.0.0.1:8766` 启动使用。
+
 
 把 Phase 3C–3H 的全部计算成果整合为一个通过 Chrome / Edge 访问的**本地** Web 工作台，
 并持续扩展实时数据接入（4.2）与 AI 地质建模助手（4.3）。

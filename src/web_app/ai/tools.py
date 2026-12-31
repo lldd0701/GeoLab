@@ -61,7 +61,17 @@ def _block_table(service: Any, run_id: str = "") -> Any:
                                                cents[:, 2])
             import pandas as pd
             return pd.DataFrame(data)
-    return service.blocks_frame(run_id or None)
+    fr = service.blocks_frame(run_id or None)
+    if fr is not None and "grade_Mo" not in fr.columns and "block_id" in fr.columns:
+        # 对未把估值写入 VTU/单表的历史 run，按 block_id 合并 block_estimates 估值表
+        est = service.block_estimates_frame(run_id or None)
+        if est is not None and {"block_id", "analyte", "estimated_grade"} <= set(est.columns):
+            import pandas as pd
+            piv = est.pivot_table(index="block_id", columns="analyte",
+                                  values="estimated_grade", aggfunc="first")
+            piv = piv.rename(columns={c: f"grade_{c}" for c in piv.columns})
+            fr = fr.merge(piv, on="block_id", how="left")
+    return fr
 
 
 # --------------------------------------------------------------- 工具实现
@@ -117,8 +127,10 @@ def _compare(state: Any, run_id_a: str = "", run_id_b: str = "",
     runs = service.block_runs()
     if len(runs) < 2:
         return _not_generated("块体模型 run 少于 2 个，无法对比")
-    run_b = run_id_b or runs[-1]
-    run_a = run_id_a or runs[-2]
+    run_b = run_id_b or service.latest_block_run() or runs[-1]
+    idx_b = runs.index(run_b) if run_b in runs else len(runs) - 1
+    default_a = runs[idx_b - 1] if idx_b > 0 else runs[-1]
+    run_a = run_id_a or default_a
     if run_a not in runs or run_b not in runs:
         return _err(f"run 不存在（可用: {runs}）")
     fa = _block_table(service, run_a)

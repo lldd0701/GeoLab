@@ -265,12 +265,20 @@ def test_build_app_with_data_smoke(tmp_path):
 
 # ------------------------------------------------------- 启动脚本
 def test_start_bat_exists_and_binds_localhost():
+    # Frontend 2.0 主工作台入口（React + Three.js + aiohttp API）
     bat = ROOT / "start_geolab.bat"
     assert bat.exists(), "缺少 Windows 一键启动脚本 start_geolab.bat"
     text = bat.read_text(encoding="gbk", errors="replace")
-    assert "src.web_app.main" in text
+    assert "src.web_app.api_server" in text
     assert "127.0.0.1" in text
     assert "8765" in text
+    # 原 Trame 兼容服务入口（保留全部旧页面功能）
+    legacy = ROOT / "start_geolab_trame.bat"
+    assert legacy.exists(), "缺少 Trame 兼容启动脚本 start_geolab_trame.bat"
+    ltext = legacy.read_text(encoding="gbk", errors="replace")
+    assert "src.web_app.main" in ltext
+    assert "127.0.0.1" in ltext
+    assert "8766" in ltext
 
 
 # ------------------------------------------- Phase 4.2：钻孔场景版本与对比
