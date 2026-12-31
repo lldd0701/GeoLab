@@ -15,7 +15,9 @@ if not exist "%PY%" (
 )
 set "PYTHONPATH=%CD%\src"
 set "DEFAULT_BACKEND=numpy"
-set "HTTP_PROXY=" & set "HTTPS_PROXY=" & set "ALL_PROXY="
+set "HTTP_PROXY="
+set "HTTPS_PROXY="
+set "ALL_PROXY="
 
 echo [GeoLab] Starting Legacy Trame UI: http://127.0.0.1:8766
 echo [GeoLab] Localhost only. Close this window or Ctrl+C to stop.

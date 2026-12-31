@@ -11,14 +11,16 @@ cd /d "%~dp0"
 set "PY=%CD%\.venv\Scripts\python.exe"
 if not exist "%PY%" (
     echo [GeoLab] Virtualenv not found: %PY%
-    echo [GeoLab] Initialize the environment first (see README).
+    echo [GeoLab] Initialize the environment first - see README.md
     pause
     exit /b 1
 )
 
 set "PYTHONPATH=%CD%\src"
 set "DEFAULT_BACKEND=numpy"
-set "HTTP_PROXY=" & set "HTTPS_PROXY=" & set "ALL_PROXY="
+set "HTTP_PROXY="
+set "HTTPS_PROXY="
+set "ALL_PROXY="
 
 rem Ensure production frontend bundle exists (auto-build on first run)
 if not exist "%CD%\frontend\dist\index.html" (
@@ -36,7 +38,7 @@ if not exist "%CD%\frontend\dist\index.html" (
             call "C:\Program Files\nodejs\npm.cmd" run build
             popd
         ) else (
-            echo [GeoLab] ERROR: npm not found. Please install Node.js or build frontend manually.
+            echo [GeoLab] ERROR: npm not found - please install Node.js or build frontend manually
             pause
             exit /b 1
         )
